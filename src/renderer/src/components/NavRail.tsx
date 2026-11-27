@@ -1,0 +1,187 @@
+import { Heart, Home, LogOut, Movie, RefreshDouble, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
+import type { LibraryView } from '@shared/types'
+
+export type RailSection = 'home' | 'browse' | 'favourites' | 'search' | 'settings'
+
+interface NavRailProps {
+  active: RailSection | null
+  activeLibraryId?: string | null
+  libraries?: LibraryView[]
+  onHome: () => void
+  onBrowse: () => void
+  onFavourites: () => void
+  onSearch: () => void
+  onSettings: () => void
+  onLibrary?: (libraryId: string) => void
+  onSignOut: () => void
+  userName: string | null
+  serverName: string | null
+  version: string | null
+  checking?: boolean
+  availableVersion?: string | null
+  onCheckForUpdates?: () => void
+}
+
+export function NavRail({
+  active,
+  activeLibraryId = null,
+  libraries = [],
+  onHome,
+  onBrowse,
+  onFavourites,
+  onSearch,
+  onSettings,
+  onLibrary,
+  onSignOut,
+  userName,
+  serverName,
+  version,
+  checking = false,
+  availableVersion = null,
+  onCheckForUpdates
+}: NavRailProps): React.JSX.Element {
+  const item = (section: RailSection): string =>
+    `rail__item${active === section ? ' is-active' : ''}`
+  const libraryItem = (libraryId: string): string =>
+    `rail__item${activeLibraryId === libraryId ? ' is-active' : ''}`
+  return (
+    <nav className="rail" aria-label="Main">
+      <button
+        type="button"
+        className={item('home')}
+        data-focus
+        tabIndex={-1}
+        title="Home"
+        aria-current={active === 'home' ? 'page' : undefined}
+        onClick={onHome}
+      >
+        <Home className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+        <span className="rail__label">Home</span>
+      </button>
+      <button
+        type="button"
+        className={item('browse')}
+        data-focus
+        tabIndex={-1}
+        title="Browse"
+        aria-current={active === 'browse' ? 'page' : undefined}
+        onClick={onBrowse}
+      >
+        <ViewGrid className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+        <span className="rail__label">Browse</span>
+      </button>
+      <button
+        type="button"
+        className={item('favourites')}
+        data-focus
+        tabIndex={-1}
+        title="Favourites"
+        aria-current={active === 'favourites' ? 'page' : undefined}
+        onClick={onFavourites}
+      >
+        <Heart className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+        <span className="rail__label">Favourites</span>
+      </button>
+      <button
+        type="button"
+        className={item('search')}
+        data-focus
+        tabIndex={-1}
+        title="Search"
+        aria-current={active === 'search' ? 'page' : undefined}
+        onClick={onSearch}
+      >
+        <Search className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+        <span className="rail__label">Search</span>
+      </button>
+
+      {libraries.length ? (
+        <div className="rail__libraries">
+          <p className="rail__section-label">Libraries</p>
+          {libraries.map((library) => (
+            <button
+              key={library.id}
+              type="button"
+              className={libraryItem(library.id)}
+              data-focus
+              tabIndex={-1}
+              title={library.name}
+              aria-current={activeLibraryId === library.id ? 'page' : undefined}
+              onClick={() => onLibrary?.(library.id)}
+            >
+              {library.collectionType === 'movies' ? (
+                <Movie className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+              ) : library.collectionType === 'tvshows' ? (
+                <Tv className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+              ) : (
+                <ViewGrid className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+              )}
+              <span className="rail__label">{library.name}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="rail__footer">
+        {onCheckForUpdates ? (
+          <button
+            type="button"
+            className="rail__item"
+            data-focus
+            tabIndex={-1}
+            title="Check for updates"
+            disabled={checking}
+            aria-busy={checking}
+            onClick={onCheckForUpdates}
+          >
+            {checking ? (
+              <span className="rail__spinner" aria-hidden />
+            ) : (
+              <RefreshDouble
+                className="rail__icon"
+                width={20}
+                height={20}
+                strokeWidth={1.7}
+                aria-hidden
+              />
+            )}
+            <span className="rail__label">
+              {checking
+                ? 'Checking…'
+                : availableVersion
+                  ? `Update to v${availableVersion}`
+                  : 'Check for updates'}
+            </span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={item('settings')}
+          data-focus
+          tabIndex={-1}
+          title="Settings"
+          onClick={onSettings}
+        >
+          <Settings className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+          <span className="rail__label">Settings</span>
+        </button>
+        <button
+          type="button"
+          className="rail__item"
+          data-focus
+          tabIndex={-1}
+          title="Sign out"
+          onClick={onSignOut}
+        >
+          <LogOut className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+          <span className="rail__label">Sign out</span>
+        </button>
+        <div className="rail__account">
+          <span className="rail__user">{userName ?? 'Not signed in'}</span>
+          <span className="rail__server">{serverName ?? ''}</span>
+        </div>
+        <p className="rail__version">{version ? `v${version}` : ''}</p>
+      </div>
+    </nav>
+  )
+}

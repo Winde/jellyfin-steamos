@@ -1,0 +1,156 @@
+/** The subset of Jellyfin DTOs this client reads. Loose by design: servers differ. */
+
+export interface UserData {
+  PlaybackPositionTicks?: number
+  PlayedPercentage?: number
+  PlayCount?: number
+  IsFavorite?: boolean
+  Played?: boolean
+  UnplayedItemCount?: number
+  LastPlayedDate?: string
+}
+
+export interface MediaStream {
+  Type?: 'Video' | 'Audio' | 'Subtitle' | 'EmbeddedImage' | 'Data' | 'Lyric'
+  Index?: number
+  Codec?: string
+  Language?: string
+  DisplayTitle?: string
+  Title?: string
+  Channels?: number
+  Width?: number
+  Height?: number
+  BitRate?: number
+  IsDefault?: boolean
+  IsForced?: boolean
+  IsExternal?: boolean
+  IsTextSubtitleStream?: boolean
+  DeliveryUrl?: string
+  DeliveryMethod?: string
+  SupportsExternalStream?: boolean
+  VideoRangeType?: string
+}
+
+export interface MediaSource {
+  Id?: string
+  Name?: string
+  Container?: string
+  Protocol?: string
+  SupportsDirectPlay?: boolean
+  SupportsDirectStream?: boolean
+  SupportsTranscoding?: boolean
+  TranscodingUrl?: string
+  TranscodingContainer?: string
+  TranscodingSubProtocol?: string
+  MediaStreams?: MediaStream[]
+  DefaultAudioStreamIndex?: number
+  DefaultSubtitleStreamIndex?: number
+  RunTimeTicks?: number
+  Bitrate?: number
+}
+
+export interface BaseItem {
+  Id?: string
+  Name?: string
+  Type?: string
+  CollectionType?: string | null
+  ServerId?: string
+  SeriesId?: string
+  SeriesName?: string
+  SeasonId?: string
+  SeasonName?: string
+  IndexNumber?: number
+  ParentIndexNumber?: number
+  RunTimeTicks?: number
+  ProductionYear?: number
+  OfficialRating?: string
+  CommunityRating?: number
+  Overview?: string
+  Taglines?: string[]
+  Genres?: string[]
+  ImageTags?: Record<string, string>
+  BackdropImageTags?: string[]
+  ParentBackdropItemId?: string
+  ParentBackdropImageTags?: string[]
+  ParentThumbItemId?: string
+  ParentThumbImageTag?: string
+  ParentPrimaryImageItemId?: string
+  ParentPrimaryImageTag?: string
+  SeriesPrimaryImageTag?: string
+  UserData?: UserData
+  ChildCount?: number
+  RecursiveItemCount?: number
+  MediaSources?: MediaSource[]
+  MediaStreams?: MediaStream[]
+  People?: { Id?: string; Name?: string; Role?: string; Type?: string; PrimaryImageTag?: string }[]
+  ProviderIds?: Record<string, string>
+  IsFolder?: boolean
+  LocationType?: string
+}
+
+export interface QueryResult<T = BaseItem> {
+  Items?: T[]
+  TotalRecordCount?: number
+  StartIndex?: number
+}
+
+export interface AuthenticationResult {
+  User?: {
+    Id?: string
+    Name?: string
+    ServerId?: string
+    ServerName?: string
+    Policy?: Record<string, unknown>
+    PrimaryImageTag?: string
+  }
+  AccessToken?: string
+  ServerId?: string
+}
+
+export interface PublicSystemInfo {
+  LocalAddress?: string
+  ServerName?: string
+  Version?: string
+  ProductName?: string
+  OperatingSystem?: string
+  Id?: string
+  StartupWizardCompleted?: boolean
+}
+
+export interface QuickConnectResult {
+  Authenticated?: boolean
+  Secret?: string
+  Code?: string
+  DeviceId?: string
+  DeviceName?: string
+  AppName?: string
+  AppVersion?: string
+  DateAdded?: string
+}
+
+export interface PlaybackInfoResponse {
+  MediaSources?: MediaSource[]
+  PlaySessionId?: string
+  ErrorCode?: string | null
+}
+
+export interface SessionUser {
+  Id?: string
+  Name?: string
+  ServerId?: string
+  ServerName?: string
+  Policy?: {
+    IsAdministrator?: boolean
+    EnableAllFolders?: boolean
+    EnabledFolders?: string[]
+    MaxParentalRating?: number | null
+  }
+}
+
+export interface MediaSegment {
+  Id?: string
+  ItemId?: string
+  Type?: 'Intro' | 'Outro' | 'Commercial' | 'Preview' | 'Recap' | 'Unknown'
+  StartTicks?: number
+  EndTicks?: number
+}

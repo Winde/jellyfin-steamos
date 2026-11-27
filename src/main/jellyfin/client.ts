@@ -1,0 +1,1186 @@
+import { net } from 'electron'
+import type {
+  AudioTrack,
+  AuthStatus,
+  BrowseData,
+  BrowsePage,
+  BrowseSort,
+  Card,
+  DetailKind,
+  DiscoveredServer,
+  HomeData,
+  ItemDetail,
+  LibraryView,
+  NextEpisode,
+  PlaybackData,
+  PlaybackOptions,
+  ProgressReport,
+  QuickConnectStart,
+  SeasonBlock,
+  SearchData,
+  ServerInfo,
+  SessionInfo,
+  Settings,
+  StopReport,
+  SubtitleTrack
+} from '@shared/types'
+import { HomeStore, PageStore } from '../cache'
+import { ProgressQueue, type ProgressEvent } from '../progress-queue'
+import { SessionStore, serverInfo, type StoredSession } from '../session'
+import { SettingsStore } from '../settings'
+import { normalizeHiddenRows, normalizeHomeOrder } from '@shared/settings'
+import {
+  buildDeviceProfile,
+  isTextSubtitle,
+  msFromTicks,
+  normalizeServerUrl,
+  resolveServerUrl,
+  streamUrl,
+  subtitleUrl,
+  ticks
+} from './profile'
+import { backdropUrl, episodeLabel, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
+import type {
+  AuthenticationResult,
+  BaseItem,
+  PlaybackInfoResponse,
+  PublicSystemInfo,
+  QueryResult,
+  QuickConnectResult,
+  SessionUser
+} from './types'
+
+const VERSION = '0.1.1'
+const CARD_FIELDS = 'ProductionYear,SeriesId,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
+const DETAIL_FIELDS =
+  'Overview,Genres,ProductionYear,People,ProviderIds,Taglines,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
+
+type FetchImpl = (input: string, init?: RequestInit) => Promise<Response>
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+    this.name = 'HttpError'
+  }
+}
+
+export interface JellyfinClientOptions {
+  session: SessionStore
+  settings: SettingsStore
+  homeStore: HomeStore
+  pageStore: PageStore
+  progressPath: string
+  fetchImpl?: FetchImpl
+  onDataChanged?: () => void
+}
+
+function authHeader(deviceId: string, token?: string | null): string {
+  const parts = [
+    'Client="Jellyfin TV"',
+    'Device="Living Room"',
+    `DeviceId="${deviceId}"`,
+    `Version="${VERSION}"`
+  ]
+  if (token) parts.push(`Token="${token}"`)
+  return `MediaBrowser ${parts.join(', ')}`
+}
+
+function sameServer(a: string, b: string): boolean {
+  return a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase()
+}
+
+function query(params: Record<string, string | number | boolean | null | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue
+    search.set(key, String(value))
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+export class JellyfinClient {
+  private readonly fetchImpl: FetchImpl
+  private readonly progress: ProgressQueue
+  private quickConnect: { serverUrl: string; secret: string } | null = null
+
+  constructor(private readonly options: JellyfinClientOptions) {
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => net.fetch(input, init))
+    this.progress = new ProgressQueue(
+      options.progressPath,
+      (event) => this.sendProgress(event),
+      () => {}
+    )
+  }
+
+  // ---------------------------------------------------------------- session
+
+  sessionInfo(): SessionInfo {
+    return this.options.session.info()
+  }
+
+  async status(): Promise<AuthStatus> {
+    const session = this.options.session.read()
+    if (!session) return this.options.session.info()
+    const info = this.options.session.info(session)
+    try {
+      const me = await this.request<SessionUser>(session.serverUrl, '/Users/Me', {
+        token: session.token
+      })
+      if (me.Id && me.Name) {
+        const next: StoredSession = { ...session, userId: me.Id, userName: me.Name }
+        this.options.session.save(next)
+        return this.options.session.info(next)
+      }
+      return info
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) {
+        await this.signOut()
+        return this.options.session.info()
+      }
+      return info
+    }
+  }
+
+  async signIn(serverUrl: string, username: string, password: string): Promise<AuthStatus> {
+    const server = await this.publicInfo(serverUrl)
+    const deviceId = this.options.session.deviceId()
+    const result = await this.request<AuthenticationResult>(server.url, '/Users/AuthenticateByName', {
+      method: 'POST',
+      token: null,
+      body: { Username: username.trim(), Pw: password }
+    })
+    if (!result.AccessToken || !result.User?.Id) {
+      throw new Error('The server did not return a session.')
+    }
+    const session: StoredSession = {
+      serverUrl: server.url,
+      serverId: server.id,
+      serverName: server.name,
+      serverVersion: server.version,
+      userId: result.User.Id,
+      userName: result.User.Name ?? username.trim(),
+      token: result.AccessToken,
+      deviceId
+    }
+    this.adoptSession(session)
+    return this.options.session.info(session)
+  }
+
+  async quickConnectStart(serverUrl: string): Promise<QuickConnectStart> {
+    const server = await this.publicInfo(serverUrl)
+    const result = await this.request<QuickConnectResult>(server.url, '/QuickConnect/Initiate', {
+      method: 'POST',
+      token: null
+    })
+    if (!result.Secret || !result.Code) throw new Error('Quick Connect is not available.')
+    this.quickConnect = { serverUrl: server.url, secret: result.Secret }
+    return { code: result.Code, secret: result.Secret }
+  }
+
+  async quickConnectPoll(secret: string): Promise<AuthStatus | null> {
+    if (!this.quickConnect) throw new Error('Start Quick Connect first.')
+    const { serverUrl } = this.quickConnect
+    const state = await this.request<QuickConnectResult>(
+      serverUrl,
+      `/QuickConnect/Connect${query({ secret })}`,
+      { token: null }
+    )
+    if (!state.Authenticated) return null
+    const result = await this.request<AuthenticationResult>(
+      serverUrl,
+      '/Users/AuthenticateWithQuickConnect',
+      { method: 'POST', token: null, body: { Secret: secret } }
+    )
+    if (!result.AccessToken || !result.User?.Id) throw new Error('Quick Connect did not return a session.')
+    const server = await this.publicInfo(serverUrl)
+    const session: StoredSession = {
+      serverUrl: server.url,
+      serverId: server.id,
+      serverName: server.name,
+      serverVersion: server.version,
+      userId: result.User.Id,
+      userName: result.User.Name ?? 'Jellyfin user',
+      token: result.AccessToken,
+      deviceId: this.options.session.deviceId()
+    }
+    this.quickConnect = null
+    this.adoptSession(session)
+    return this.options.session.info(session)
+  }
+
+  async quickConnectCancel(): Promise<void> {
+    this.quickConnect = null
+  }
+
+  async signOut(): Promise<void> {
+    this.options.session.clear()
+    this.progress.clear()
+    this.options.homeStore.clear()
+    this.options.pageStore.clear()
+    this.quickConnect = null
+    this.options.onDataChanged?.()
+  }
+
+  async publicInfo(serverUrl: string): Promise<ServerInfo> {
+    const url = normalizeServerUrl(serverUrl)
+    const info = await this.request<PublicSystemInfo>(url, '/System/Info/Public', { token: null })
+    if (!info.Id || !info.ServerName) throw new Error('That address is not a Jellyfin server.')
+    return {
+      url,
+      name: info.ServerName,
+      version: info.Version ?? '',
+      id: info.Id,
+      product: info.ProductName,
+      localAddress: info.LocalAddress
+    }
+  }
+
+  async discover(): Promise<DiscoveredServer[]> {
+    return discoverServers()
+  }
+
+  async servers(): Promise<ServerInfo[]> {
+    const current = this.options.session.read()
+    return current ? [serverInfo(current)] : []
+  }
+
+  private adoptSession(session: StoredSession): void {
+    this.options.homeStore.clear()
+    this.options.pageStore.clear()
+    this.options.session.save(session)
+    this.ensureQueue()
+    this.options.onDataChanged?.()
+  }
+
+  private ensureQueue(): void {
+    const session = this.options.session.read()
+    if (session) this.progress.load(`${session.serverId}:${session.userId}`)
+  }
+
+  private scope(): string {
+    const session = this.requireSession()
+    return `${session.serverId}:${session.userId}`
+  }
+
+  private requireSession(): StoredSession {
+    const session = this.options.session.read()
+    if (!session) throw new Error('Sign in first.')
+    return session
+  }
+
+  private async request<T>(
+    serverUrl: string,
+    path: string,
+    options: {
+      method?: string
+      body?: unknown
+      token?: string | null
+    } = {}
+  ): Promise<T> {
+    const session = this.options.session.read()
+    const explicit = options.token
+    const token =
+      explicit !== undefined
+        ? explicit
+        : session && sameServer(session.serverUrl, serverUrl)
+          ? session.token
+          : null
+    const headers = new Headers()
+    headers.set('Accept', 'application/json')
+    headers.set('Authorization', authHeader(this.options.session.deviceId(), token))
+    if (options.body !== undefined) headers.set('Content-Type', 'application/json')
+    const response = await this.fetchImpl(`${serverUrl}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    })
+    if (!response.ok) {
+      let message = response.statusText
+      try {
+        message = (await response.text()) || message
+      } catch {
+        // Keep the status text.
+      }
+      throw new HttpError(response.status, message)
+    }
+    if (response.status === 204) return undefined as T
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  }
+
+  // ---------------------------------------------------------------- catalog
+
+  async views(): Promise<LibraryView[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(session.serverUrl, `/UserViews${query({ includeHidden: false })}`)
+    return (result.Items ?? [])
+      .filter((item) => item.Type === 'CollectionFolder' || item.Type === 'UserView')
+      .map((item) => ({
+        id: item.Id ?? '',
+        name: item.Name ?? 'Library',
+        collectionType: item.CollectionType ?? null,
+        itemTypes: itemTypesFor(item.CollectionType ?? null)
+      }))
+      .filter((view) => view.itemTypes.length > 0 && view.id)
+  }
+
+  async home(): Promise<HomeData> {
+    const views = await this.views()
+    const [resume, nextUp, latestMovies, latestEpisodes, favourites] = await Promise.all([
+      this.resumeRow().catch(() => [] as Card[]),
+      this.nextUpRow().catch(() => [] as Card[]),
+      this.latestRow(views, 'movies', 'Movie').catch(() => [] as Card[]),
+      this.latestEpisodesRow(views).catch(() => [] as Card[]),
+      this.favouritesRow().catch(() => [] as Card[])
+    ])
+
+    const rows: HomeData['rows'] = []
+    if (resume.length) rows.push({ id: 'continue', title: 'Continue watching', shape: 'landscape', items: resume })
+    if (nextUp.length) rows.push({ id: 'nextup', title: 'Next up', shape: 'landscape', items: nextUp })
+    if (views.length) {
+      rows.push({
+        id: 'media',
+        title: 'My media',
+        shape: 'wide',
+        items: views.map((view) => libraryCard(view))
+      })
+    }
+    if (latestMovies.length) rows.push({ id: 'latest-movies', title: 'Recently added movies', shape: 'poster', items: latestMovies })
+    if (latestEpisodes.length) rows.push({ id: 'latest-episodes', title: 'Recently added episodes', shape: 'landscape', items: latestEpisodes })
+    if (favourites.length) rows.push({ id: 'favourites', title: 'Favourites', shape: 'poster', items: favourites })
+
+    const settings = this.options.settings.get()
+    const hidden = new Set(normalizeHiddenRows(settings.hiddenHomeRows))
+    const visible = rows.filter((row) => !hidden.has(row.id))
+    const order = normalizeHomeOrder(settings.homeOrder)
+    const rank = new Map(order.map((id, index) => [id, index]))
+    visible.sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999))
+
+    const data = { rows: visible }
+    if (visible.length) this.options.homeStore.save(this.scope(), data)
+    return data
+  }
+
+  async cachedHome(): Promise<HomeData | null> {
+    const session = this.options.session.read()
+    if (!session) return null
+    return this.options.homeStore.read(`${session.serverId}:${session.userId}`)
+  }
+
+  async browse(): Promise<BrowseData> {
+    return { libraries: await this.views() }
+  }
+
+  async favourites(): Promise<Card[]> {
+    return this.favouritesRow()
+  }
+
+  private async resumeRow(): Promise<Card[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/UserItems/Resume${query({
+        limit: 12,
+        mediaTypes: 'Video',
+        includeItemTypes: 'Movie,Episode',
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+  }
+
+  private async nextUpRow(): Promise<Card[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Shows/NextUp${query({
+        limit: 12,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1,
+        enableResumable: true
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+  }
+
+  private async latestRow(
+    views: LibraryView[],
+    collectionType: string,
+    itemType: string
+  ): Promise<Card[]> {
+    const session = this.requireSession()
+    const view = views.find((item) => item.collectionType === collectionType)
+    if (!view) return []
+    const result = await this.request<BaseItem[]>(
+      session.serverUrl,
+      `/Items/Latest${query({
+        parentId: view.id,
+        limit: 18,
+        includeItemTypes: itemType,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return result.map((item) => toCard(session.serverUrl, item))
+  }
+
+  private async latestEpisodesRow(views: LibraryView[]): Promise<Card[]> {
+    const session = this.requireSession()
+    const view = views.find((item) => item.collectionType === 'tvshows')
+    if (!view) return []
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        parentId: view.id,
+        recursive: true,
+        includeItemTypes: 'Episode',
+        sortBy: 'DateCreated',
+        sortOrder: 'Descending',
+        limit: 18,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+  }
+
+  private async favouritesRow(): Promise<Card[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        filters: 'IsFavorite',
+        recursive: true,
+        includeItemTypes: 'Movie,Series,BoxSet',
+        sortBy: 'DateCreated',
+        sortOrder: 'Descending',
+        limit: 100,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item))
+  }
+
+  async browseLibrary(libraryId: string, sort: BrowseSort, start = 0): Promise<BrowsePage> {
+    const session = this.requireSession()
+    const libraries = await this.views()
+    const library =
+      libraries.find((item) => item.id === libraryId) ??
+      ({ id: libraryId, name: 'Library', collectionType: null, itemTypes: ['Movie', 'Series', 'BoxSet'] } as LibraryView)
+    const sortBy = sort === 'newest' || sort === 'oldest' ? 'DateCreated' : 'SortName'
+    const sortOrder = sort === 'newest' || sort === 'reverse-alpha' ? 'Descending' : 'Ascending'
+    const path = `/Items${query({
+      parentId: libraryId,
+      recursive: true,
+      includeItemTypes: library.itemTypes.join(','),
+      sortBy,
+      sortOrder,
+      startIndex: start,
+      limit: 120,
+      fields: CARD_FIELDS,
+      enableUserData: true,
+      enableImages: true,
+      imageTypeLimit: 1,
+      enableTotalRecordCount: true
+    })}`
+    const result = await this.request<QueryResult>(session.serverUrl, path)
+    return {
+      library,
+      sort,
+      items: (result.Items ?? []).map((item) => toCard(session.serverUrl, item)),
+      total: result.TotalRecordCount ?? result.Items?.length ?? 0,
+      start
+    }
+  }
+
+  async item(id: string): Promise<ItemDetail | null> {
+    const session = this.requireSession()
+    const item = await this.getItem(id)
+    if (!item) return null
+    const kind = kindOf(item)
+    if (kind === 'library' || kind === 'person') return null
+    const detailKind = kind as DetailKind
+
+    const detail: ItemDetail = {
+      id: item.Id ?? id,
+      kind: detailKind,
+      title: item.Name ?? 'Untitled',
+      overview: item.Overview ?? '',
+      tagline: item.Taglines?.[0] ?? null,
+      year: item.ProductionYear ?? null,
+      minutes: minutesOf(item),
+      rating: item.OfficialRating ?? null,
+      genres: item.Genres ?? [],
+      image: backdropUrl(session.serverUrl, item, 1920),
+      image2x: backdropUrl(session.serverUrl, item, 2560),
+      favourite: Boolean(item.UserData?.IsFavorite),
+      watched: Boolean(item.UserData?.Played),
+      resumeAt: msFromTicks(item.UserData?.PlaybackPositionTicks),
+      playItemId: kind === 'movie' || kind === 'episode' ? item.Id ?? null : null,
+      series: item.SeriesId
+        ? { id: item.SeriesId, title: item.SeriesName ?? 'Series' }
+        : null,
+      seasonIndex: item.ParentIndexNumber ?? null,
+      episodeIndex: item.IndexNumber ?? null,
+      seasons: [],
+      people: [],
+      similar: [],
+      collection: null,
+      rows: []
+    }
+
+    if (kind === 'movie') {
+      const [similar, collection] = await Promise.all([
+        this.similar(session.serverUrl, detail.id).catch(() => [] as Card[]),
+        this.collectionFor(session.serverUrl, detail.id).catch(() => null)
+      ])
+      detail.similar = similar
+      detail.collection = collection
+      detail.people = peopleCards(session.serverUrl, item)
+      detail.rows = rowsFor(detail)
+    }
+
+    if (kind === 'series') {
+      const seasons = await this.seasonsFor(session.serverUrl, detail.id)
+      detail.seasons = seasons
+      detail.people = peopleCards(session.serverUrl, item)
+      detail.similar = await this.similar(session.serverUrl, detail.id).catch(() => [])
+      const next = await this.nextUpForSeries(session.serverUrl, detail.id).catch(() => null)
+      detail.playItemId =
+        next?.id ??
+        seasons.find((season) => season.episodes.length)?.episodes.find((episode) => !episode.watched)?.id ??
+        seasons.find((season) => season.episodes.length)?.episodes[0]?.id ??
+        null
+      detail.rows = rowsFor(detail)
+    }
+
+    if (kind === 'season') {
+      const episodes = item.SeriesId
+        ? await this.episodesForSeason(session.serverUrl, item.SeriesId, detail.id)
+        : (await this.children(detail.id)).map((child) => toCard(session.serverUrl, child, 'landscape'))
+      detail.seasons = [
+        {
+          id: detail.id,
+          title: item.Name ?? 'Season',
+          index: item.IndexNumber ?? 0,
+          episodes
+        }
+      ]
+      detail.playItemId =
+        episodes.find((episode) => !episode.watched)?.id ?? episodes[0]?.id ?? null
+    }
+
+    if (kind === 'episode') {
+      const next = await this.nextEpisode(session.serverUrl, item).catch(() => null)
+      if (next) {
+        detail.rows.push({
+          id: 'next',
+          title: 'Next episode',
+          shape: 'landscape',
+          items: [cardForNext(next)]
+        })
+      }
+      if (item.SeriesId && item.SeasonId) {
+        const episodes = await this.episodesForSeason(session.serverUrl, item.SeriesId, item.SeasonId)
+        const more = episodes.filter((episode) => episode.id !== detail.id).slice(0, 12)
+        if (more.length) detail.rows.push({ id: 'season', title: 'More from this season', shape: 'landscape', items: more })
+      }
+    }
+
+    if (kind === 'collection') {
+      const children = await this.children(detail.id)
+      const cards = children.map((child) => toCard(session.serverUrl, child))
+      if (cards.length) detail.rows.push({ id: 'collection', title: 'In this collection', shape: 'poster', items: cards })
+    }
+
+    this.options.pageStore.save(this.scope(), id, detail)
+    return detail
+  }
+
+  async cachedItem(id: string): Promise<ItemDetail | null> {
+    const session = this.options.session.read()
+    if (!session) return null
+    return this.options.pageStore.read(`${session.serverId}:${session.userId}`, id)
+  }
+
+  async search(queryText: string): Promise<SearchData> {
+    const empty: SearchData = { movies: [], series: [], episodes: [], collections: [] }
+    const trimmed = queryText.trim()
+    if (trimmed.length < 2) return empty
+    const session = this.requireSession()
+    const path = `/Items${query({
+      searchTerm: trimmed,
+      recursive: true,
+      includeItemTypes: 'Movie,Series,Episode,BoxSet',
+      limit: 36,
+      fields: CARD_FIELDS,
+      enableUserData: true,
+      enableImages: true,
+      imageTypeLimit: 1
+    })}`
+    const result = await this.request<QueryResult>(session.serverUrl, path)
+    const data: SearchData = { movies: [], series: [], episodes: [], collections: [] }
+    for (const item of result.Items ?? []) {
+      if (item.Type === 'Movie') data.movies.push(toCard(session.serverUrl, item))
+      else if (item.Type === 'Series') data.series.push(toCard(session.serverUrl, item))
+      else if (item.Type === 'Episode') data.episodes.push(toCard(session.serverUrl, item, 'landscape'))
+      else if (item.Type === 'BoxSet') data.collections.push(toCard(session.serverUrl, item))
+    }
+    return data
+  }
+
+  // ---------------------------------------------------------------- user data
+
+  async toggleFavourite(itemId: string, on: boolean): Promise<boolean> {
+    const session = this.requireSession()
+    await this.request(session.serverUrl, `/UserFavoriteItems/${encodeURIComponent(itemId)}`, {
+      method: on ? 'POST' : 'DELETE',
+      token: session.token
+    })
+    this.options.homeStore.clear()
+    this.options.pageStore.clear()
+    this.options.onDataChanged?.()
+    return on
+  }
+
+  async markWatched(itemId: string, watched: boolean): Promise<boolean> {
+    const session = this.requireSession()
+    await this.request(session.serverUrl, `/UserPlayedItems/${encodeURIComponent(itemId)}`, {
+      method: watched ? 'POST' : 'DELETE',
+      token: session.token
+    })
+    this.options.homeStore.clear()
+    this.options.pageStore.clear()
+    this.options.onDataChanged?.()
+    return watched
+  }
+
+  // ---------------------------------------------------------------- playback
+
+  async playbackInfo(itemId: string, options: PlaybackOptions = {}): Promise<PlaybackData | null> {
+    const session = this.requireSession()
+    const item = await this.getItem(itemId)
+    if (!item) return null
+    const settings = this.options.settings.get()
+    const maxBitrate = options.maxBitrate ?? settings.maxBitrate
+    const resumeAt = options.startAtMs ?? msFromTicks(item.UserData?.PlaybackPositionTicks)
+    const profile = buildDeviceProfile(options.capabilities, maxBitrate)
+    const body = {
+      UserId: session.userId,
+      StartTimeTicks: ticks(resumeAt),
+      MaxStreamingBitrate: maxBitrate,
+      AudioStreamIndex: options.audioStreamIndex ?? undefined,
+      SubtitleStreamIndex: options.subtitleStreamIndex ?? undefined,
+      DeviceProfile: profile,
+      EnableDirectPlay: !options.forceTranscode,
+      EnableDirectStream: !options.forceTranscode,
+      EnableTranscoding: true,
+      AllowVideoStreamCopy: true,
+      AllowAudioStreamCopy: true
+    }
+    const response = await this.request<PlaybackInfoResponse>(
+      session.serverUrl,
+      `/Items/${encodeURIComponent(itemId)}/PlaybackInfo${query({ userId: session.userId })}`,
+      { method: 'POST', body, token: session.token }
+    )
+    if (response.ErrorCode) throw new Error(String(response.ErrorCode))
+    const source = response.MediaSources?.[0]
+    if (!source) throw new Error('This item has no playable source.')
+    const mediaSourceId = source.Id ?? item.Id ?? itemId
+    const playSessionId = response.PlaySessionId ?? `local-${Date.now()}`
+    const direct = !options.forceTranscode && source.SupportsDirectPlay && !source.TranscodingUrl
+    let mode: PlaybackData['mode'] = 'direct'
+    let url: string
+    let playMethod: PlaybackData['playMethod']
+
+    if (direct) {
+      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
+      playMethod = 'DirectPlay'
+    } else if (source.TranscodingUrl) {
+      url = resolveServerUrl(session.serverUrl, source.TranscodingUrl)
+      mode = source.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(url) ? 'hls' : 'direct'
+      playMethod = mode === 'hls' ? 'Transcode' : 'DirectStream'
+    } else if (source.SupportsDirectStream) {
+      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
+      playMethod = 'DirectStream'
+    } else {
+      throw new Error('The server did not offer a playable stream.')
+    }
+
+    const streams = source.MediaStreams ?? item.MediaStreams ?? []
+    const defaultAudio = source.DefaultAudioStreamIndex ?? streams.find((stream) => stream.Type === 'Audio')?.Index ?? null
+    const defaultSubtitle =
+      source.DefaultSubtitleStreamIndex ?? streams.find((stream) => stream.Type === 'Subtitle')?.Index ?? null
+    const selectedAudio = options.audioStreamIndex ?? defaultAudio
+    const selectedSubtitle =
+      options.subtitleStreamIndex === undefined ? defaultSubtitle : options.subtitleStreamIndex
+
+    const audioTracks: AudioTrack[] = streams
+      .filter((stream) => stream.Type === 'Audio')
+      .map((stream, position) => ({
+        index: stream.Index ?? position,
+        label: stream.DisplayTitle ?? stream.Language ?? `Track ${position + 1}`,
+        language: stream.Language ?? null,
+        codec: stream.Codec ?? null,
+        channels: stream.Channels ?? null,
+        selected: (stream.Index ?? position) === selectedAudio
+      }))
+
+    const subtitleTracks: SubtitleTrack[] = streams
+      .filter((stream) => stream.Type === 'Subtitle')
+      .map((stream, position) => {
+        const index = stream.Index ?? position
+        const text = isTextSubtitle(stream.Codec, stream.IsTextSubtitleStream)
+        return {
+          index,
+          label: stream.DisplayTitle ?? stream.Language ?? `Subtitle ${position + 1}`,
+          language: stream.Language ?? null,
+          codec: stream.Codec ?? null,
+          isText: text,
+          deliveryUrl: text
+            ? this.subtitleDelivery(session, itemId, mediaSourceId, index, stream.DeliveryUrl)
+            : null,
+          selected: index === selectedSubtitle
+        }
+      })
+
+    const runtimeTicks = source.RunTimeTicks ?? item.RunTimeTicks
+    const next = item.Type === 'Episode' ? await this.nextEpisode(session.serverUrl, item).catch(() => null) : null
+
+    return {
+      itemId,
+      title: item.Name ?? 'Untitled',
+      subtitle: item.Type === 'Episode' ? episodeTitle(item) : undefined,
+      image: thumbUrl(session.serverUrl, item, 640) ?? primaryUrl(session.serverUrl, item, 640),
+      duration: msFromTicks(runtimeTicks),
+      resumeAt,
+      mode,
+      url,
+      playSessionId,
+      mediaSourceId,
+      playMethod,
+      audioTracks,
+      subtitleTracks,
+      audioStreamIndex: selectedAudio,
+      subtitleStreamIndex: selectedSubtitle,
+      next: next ? { ...next, image: next.image } : null
+    }
+  }
+
+  async startPlayback(report: ProgressReport): Promise<void> {
+    this.ensureQueue()
+    try {
+      await this.sendProgress({ kind: 'start', report, tries: 0 })
+    } catch {
+      this.progress.add({ kind: 'start', report })
+    }
+  }
+
+  async reportProgress(report: ProgressReport): Promise<void> {
+    this.ensureQueue()
+    this.progress.add({ kind: 'progress', report })
+  }
+
+  async stopPlayback(report: StopReport): Promise<void> {
+    this.ensureQueue()
+    this.progress.add({ kind: 'stop', report })
+    await this.progress.flush()
+    this.options.homeStore.clear()
+    this.options.onDataChanged?.()
+  }
+
+  async flushProgress(): Promise<void> {
+    this.ensureQueue()
+    await this.progress.flush()
+  }
+
+  async captions(url: string): Promise<string> {
+    const response = await this.fetchImpl(url, {
+      headers: { Accept: 'text/vtt,text/plain,*/*' }
+    })
+    if (!response.ok) throw new HttpError(response.status, 'Could not load subtitles.')
+    return response.text()
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  getSettings(): Settings {
+    return this.options.settings.get()
+  }
+
+  setSettings(next: Partial<Settings>): Settings {
+    const saved = this.options.settings.set(next)
+    if (next.homeOrder || next.hiddenHomeRows) this.options.homeStore.clear()
+    return saved
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private async getItem(id: string): Promise<BaseItem | null> {
+    const session = this.requireSession()
+    try {
+      return await this.request<BaseItem>(
+        session.serverUrl,
+        `/Items/${encodeURIComponent(id)}${query({
+          userId: session.userId,
+          fields: `${DETAIL_FIELDS},MediaStreams`,
+          enableUserData: true,
+          enableImages: true,
+          imageTypeLimit: 1
+        })}`,
+        { token: session.token }
+      )
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null
+      throw error
+    }
+  }
+
+  private async similar(serverUrl: string, id: string): Promise<Card[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      serverUrl,
+      `/Items/${encodeURIComponent(id)}/Similar${query({
+        limit: 12,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(serverUrl, item))
+  }
+
+  private async collectionFor(serverUrl: string, id: string): Promise<Card | null> {
+    const session = this.requireSession()
+    const result = await this.request<BaseItem[] | QueryResult>(
+      serverUrl,
+      `/Items/${encodeURIComponent(id)}/Collections${query({
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    const items = Array.isArray(result) ? result : (result.Items ?? [])
+    const box = items.find((item) => item.Type === 'BoxSet')
+    return box ? toCard(serverUrl, box) : null
+  }
+
+  private async seasonsFor(serverUrl: string, seriesId: string): Promise<SeasonBlock[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      serverUrl,
+      `/Shows/${encodeURIComponent(seriesId)}/Seasons${query({
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1,
+        fields: CARD_FIELDS
+      })}`,
+      { token: session.token }
+    )
+    const seasons = (result.Items ?? []).slice().sort((a, b) => (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0))
+    return Promise.all(
+      seasons.map(async (season) => {
+        const index = season.IndexNumber ?? 0
+        return {
+          id: season.Id ?? '',
+          title: index === 0 ? 'Specials' : (season.Name ?? `Season ${index}`),
+          index,
+          episodes: season.Id
+            ? await this.episodesForSeason(serverUrl, seriesId, season.Id)
+            : []
+        }
+      })
+    )
+  }
+
+  private async episodesForSeason(serverUrl: string, seriesId: string, seasonId: string): Promise<Card[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      serverUrl,
+      `/Shows/${encodeURIComponent(seriesId)}/Episodes${query({
+        seasonId,
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1,
+        sortBy: 'ParentIndexNumber,IndexNumber',
+        sortOrder: 'Ascending'
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? []).map((item) => toCard(serverUrl, item, 'landscape'))
+  }
+
+  private async children(id: string): Promise<BaseItem[]> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        parentId: id,
+        recursive: true,
+        includeItemTypes: 'Movie,Series,BoxSet',
+        sortBy: 'SortName',
+        sortOrder: 'Ascending',
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return result.Items ?? []
+  }
+
+  private async nextUpForSeries(serverUrl: string, seriesId: string): Promise<Card | null> {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      serverUrl,
+      `/Shows/NextUp${query({
+        seriesId,
+        limit: 1,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1,
+        enableResumable: true
+      })}`,
+      { token: session.token }
+    )
+    const item = result.Items?.[0]
+    return item ? toCard(serverUrl, item, 'landscape') : null
+  }
+
+  private async nextEpisode(serverUrl: string, item: BaseItem): Promise<NextEpisode | null> {
+    if (!item.SeriesId || !item.SeasonId || item.IndexNumber == null) return null
+    const episodes = await this.episodesForSeason(serverUrl, item.SeriesId, item.SeasonId)
+    const current = episodes.findIndex((episode) => episode.id === item.Id)
+    if (current >= 0 && current + 1 < episodes.length) {
+      return nextFromCard(episodes[current + 1])
+    }
+    const fallback = await this.nextUpForSeries(serverUrl, item.SeriesId).catch(() => null)
+    if (fallback && fallback.id !== item.Id) return nextFromCard(fallback)
+    return null
+  }
+
+  private subtitleDelivery(
+    session: StoredSession,
+    itemId: string,
+    mediaSourceId: string,
+    index: number,
+    deliveryUrl: string | undefined
+  ): string {
+    if (deliveryUrl) {
+      const url = resolveServerUrl(session.serverUrl, deliveryUrl)
+      return /[?&]api_key=/i.test(url)
+        ? url
+        : `${url}${url.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(session.token)}`
+    }
+    return subtitleUrl(session.serverUrl, itemId, mediaSourceId, index, session.token)
+  }
+
+  private async sendProgress(event: ProgressEvent): Promise<void> {
+    const session = this.requireSession()
+    const base = {
+      ItemId: event.report.itemId,
+      MediaSourceId: event.report.mediaSourceId,
+      PlaySessionId: event.report.playSessionId
+    }
+    if (event.kind === 'stop') {
+      await this.request(session.serverUrl, '/Sessions/Playing/Stopped', {
+        method: 'POST',
+        token: session.token,
+        body: {
+          ...base,
+          PositionTicks: ticks(event.report.positionMs),
+          Failed: Boolean(event.report.failed)
+        }
+      })
+      return
+    }
+    const report = event.report
+    await this.request(
+      session.serverUrl,
+      event.kind === 'start' ? '/Sessions/Playing' : '/Sessions/Playing/Progress',
+      {
+        method: 'POST',
+        token: session.token,
+        body: {
+          ...base,
+          PositionTicks: ticks(report.positionMs),
+          IsPaused: report.paused,
+          CanSeek: true,
+          PlayMethod: report.playMethod,
+          AudioStreamIndex: report.audioStreamIndex ?? undefined,
+          SubtitleStreamIndex: report.subtitleStreamIndex ?? undefined,
+          ...(event.kind === 'start' ? { PlaybackStartTimeTicks: ticks(report.positionMs) } : {})
+        }
+      }
+    )
+  }
+}
+
+function itemTypesFor(collectionType: string | null): string[] {
+  switch (collectionType) {
+    case 'movies':
+      return ['Movie']
+    case 'tvshows':
+      return ['Series']
+    case 'boxsets':
+      return ['BoxSet']
+    case 'mixed':
+      return ['Movie', 'Series', 'BoxSet']
+    case 'homevideos':
+      return ['Movie', 'BoxSet']
+    case 'music':
+    case 'musicvideos':
+    case 'books':
+    case 'photos':
+    case 'livetv':
+    case 'playlists':
+      return []
+    default:
+      return ['Movie', 'Series', 'BoxSet']
+  }
+}
+
+function libraryCard(view: LibraryView): Card {
+  return {
+    kind: 'library',
+    id: view.id,
+    title: view.name,
+    subtitle:
+      view.collectionType === 'movies'
+        ? 'Movies'
+        : view.collectionType === 'tvshows'
+          ? 'TV series'
+          : view.collectionType === 'boxsets'
+            ? 'Collections'
+            : 'Library',
+    image: null,
+    shape: 'wide'
+  }
+}
+
+function peopleCards(serverUrl: string, item: BaseItem): Card[] {
+  const people = (item.People ?? []).filter((person) => person.Type === 'Actor')
+  const chosen = (people.length ? people : (item.People ?? [])).slice(0, 12)
+  return chosen.map((person) =>
+    toPersonCard(
+      serverUrl,
+      {
+        Id: person.Id,
+        Name: person.Name,
+        Type: 'Person',
+        ImageTags: person.PrimaryImageTag ? { Primary: person.PrimaryImageTag } : undefined
+      },
+      person.Role
+    )
+  )
+}
+
+function rowsFor(detail: ItemDetail): ItemDetail['rows'] {
+  const rows: ItemDetail['rows'] = []
+  if (detail.people.length) rows.push({ id: 'cast', title: 'Cast', shape: 'square', items: detail.people })
+  if (detail.similar.length) rows.push({ id: 'similar', title: 'More like this', shape: 'poster', items: detail.similar })
+  if (detail.collection) rows.push({ id: 'boxset', title: 'Collection', shape: 'poster', items: [detail.collection] })
+  return rows
+}
+
+function episodeTitle(item: BaseItem): string {
+  const label = episodeLabel(item)
+  const series = item.SeriesName ?? ''
+  return [series, label].filter(Boolean).join(' · ')
+}
+
+function nextFromCard(card: Card): NextEpisode {
+  return {
+    id: card.id,
+    title: card.title,
+    subtitle: card.subtitle,
+    image: card.image,
+    minutes: card.minutes ?? null
+  }
+}
+
+function cardForNext(next: NextEpisode): Card {
+  return {
+    kind: 'episode',
+    id: next.id,
+    title: next.title,
+    subtitle: next.subtitle,
+    image: next.image,
+    shape: 'landscape',
+    minutes: next.minutes
+  }
+}
+
+// Discovery is kept here to avoid a second Electron import in the client.
+async function discoverServers(timeoutMs = 1200): Promise<DiscoveredServer[]> {
+  const dgram = await import('node:dgram')
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true })
+    const found = new Map<string, DiscoveredServer>()
+    const finish = (): void => {
+      try {
+        socket.close()
+      } catch {
+        // Already closed.
+      }
+      resolve([...found.values()])
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    timer.unref?.()
+    socket.on('error', finish)
+    socket.on('message', (message) => {
+      try {
+        const data = JSON.parse(message.toString('utf8')) as {
+          Address?: string
+          Id?: string
+          Name?: string
+        }
+        if (!data.Address) return
+        const url = data.Address.startsWith('http') ? data.Address : `http://${data.Address}`
+        found.set(url, {
+          url,
+          name: data.Name ?? 'Jellyfin',
+          id: data.Id ?? url
+        })
+      } catch {
+        // Ignore non-Jellyfin replies.
+      }
+    })
+    socket.bind(() => {
+      try {
+        socket.setBroadcast(true)
+        const probe = Buffer.from('who is JellyfinServer?', 'utf8')
+        socket.send(probe, 0, probe.length, 7359, '255.255.255.255')
+      } catch {
+        finish()
+      }
+    })
+  })
+}

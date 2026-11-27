@@ -1,0 +1,259 @@
+import { app, ipcMain } from 'electron'
+import type {
+  Card,
+  HomeData,
+  ItemDetail,
+  LibraryView,
+  PlaybackData,
+  SessionInfo,
+  Settings
+} from '@shared/types'
+
+/**
+ * Development-only fixture server. Set JELLYFIN_MOCK=1 to inspect every screen
+ * without a Jellyfin account. Never active in a packaged build.
+ */
+
+const server = { url: 'http://demo.local:8096', name: 'Demo Server', version: 'demo', id: 'demo' }
+const user = { id: 'demo-user', name: 'Viewer', serverName: 'Demo Server' }
+const session: SessionInfo = { signedIn: true, server, user, storage: 'keyring' }
+
+function escape(text: string): string {
+  return text.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`)
+}
+
+function art(title: string, from: string, to: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="960" viewBox="0 0 640 960">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/>
+    </linearGradient></defs>
+    <rect width="640" height="960" fill="url(#g)"/>
+    <circle cx="520" cy="160" r="190" fill="rgba(255,255,255,.10)"/>
+    <text x="42" y="820" fill="#fff" font-family="Segoe UI, sans-serif" font-size="38" font-weight="700">${escape(title.slice(0, 28))}</text>
+    <text x="42" y="866" fill="rgba(255,255,255,.7)" font-family="Segoe UI, sans-serif" font-size="22">Jellyfin TV demo</text>
+  </svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+const colors = [
+  ['#0b3d67', '#00a4dc'],
+  ['#3b1450', '#aa5cc3'],
+  ['#123b2a', '#2bb673'],
+  ['#4a1d22', '#e5484d'],
+  ['#3d2a08', '#f0b866'],
+  ['#182a4a', '#5b8def']
+] as const
+
+function cards(prefix: string, titles: string[], shape: Card['shape']): Card[] {
+  return titles.map((title, index) => ({
+    kind: prefix === 'series' ? 'series' : prefix === 'episode' ? 'episode' : 'movie',
+    id: `${prefix}-${index + 1}`,
+    title,
+    subtitle: prefix === 'episode' ? `Demo Series · S1E${index + 1}` : `${2020 + index}`,
+    image: art(title, colors[index % colors.length][0], colors[index % colors.length][1]),
+    image2x: art(title, colors[index % colors.length][0], colors[index % colors.length][1]),
+    shape,
+    year: 2020 + index,
+    minutes: 42 + index * 7,
+    progress: index === 1 ? 0.37 : 0,
+    watched: index === 4,
+    unplayedCount: prefix === 'series' ? 3 : null,
+    rating: index % 2 ? 'TV-14' : 'PG-13'
+  }))
+}
+
+const movies = cards('movie', ['The Long Night', 'Harbour Lights', 'Paper Planets', 'Quiet Signal', 'The Glass Hour', 'Northbound'], 'poster')
+const series = cards('series', ['Ashfall', 'The Marlow Files', 'Orbital', 'Field Notes', 'Second Sun', 'The Understory'], 'poster')
+const episodes = cards('episode', ['Pilot', 'The Arrival', 'Low Tide', 'The Signal', 'Afterglow', 'Homecoming'], 'landscape')
+const libraries: LibraryView[] = [
+  { id: 'lib-movies', name: 'Movies', collectionType: 'movies', itemTypes: ['Movie'] },
+  { id: 'lib-tv', name: 'TV Series', collectionType: 'tvshows', itemTypes: ['Series'] },
+  { id: 'lib-collections', name: 'Collections', collectionType: 'boxsets', itemTypes: ['BoxSet'] }
+]
+
+const home: HomeData = {
+  rows: [
+    { id: 'continue', title: 'Continue watching', shape: 'landscape', items: episodes },
+    { id: 'nextup', title: 'Next up', shape: 'landscape', items: episodes.slice(2) },
+    {
+      id: 'media',
+      title: 'My media',
+      shape: 'wide',
+      items: libraries.map((library, index) => ({
+        kind: 'library',
+        id: library.id,
+        title: library.name,
+        subtitle: library.collectionType === 'movies' ? 'Movies' : library.collectionType === 'tvshows' ? 'TV series' : 'Collections',
+        image: art(library.name, colors[index][0], colors[index][1]),
+        shape: 'wide'
+      }))
+    },
+    { id: 'latest-movies', title: 'Recently added movies', shape: 'poster', items: movies },
+    { id: 'latest-tv', title: 'Recently added TV', shape: 'poster', items: series },
+    { id: 'favourites', title: 'Favourites', shape: 'poster', items: [movies[0], series[1], movies[3]] }
+  ]
+}
+
+function detailFor(id: string): ItemDetail {
+  const movie = movies.find((item) => item.id === id) ?? movies[0]
+  const episode = episodes.find((item) => item.id === id)
+  const show = series.find((item) => item.id === id)
+  const isSeries = Boolean(show)
+  const isEpisode = Boolean(episode)
+  const title = show?.title ?? (isEpisode ? episodes[2].title : movie.title)
+  return {
+    id,
+    kind: isSeries ? 'series' : isEpisode ? 'episode' : 'movie',
+    title,
+    overview:
+      'A slow-burning story about a small coastal town, a signal from the dark, and the people who decide to answer it. This demo description exists to show the three-line clamp, the See more control and the detail-page composition on a television.',
+    tagline: 'Some doors only open from the inside.',
+    year: 2024,
+    minutes: isSeries ? null : 112,
+    rating: 'TV-14',
+    genres: ['Drama', 'Mystery', 'Science Fiction'],
+    image: art(title, '#0b1a2c', '#12384f'),
+    image2x: art(title, '#0b1a2c', '#12384f'),
+    favourite: false,
+    watched: false,
+    resumeAt: isSeries || isEpisode ? 0 : 900_000,
+    playItemId: isEpisode ? id : isSeries ? 'episode-3' : id,
+    series: isEpisode ? { id: 'series-1', title: 'Ashfall' } : null,
+    seasonIndex: isEpisode ? 1 : null,
+    episodeIndex: isEpisode ? 3 : null,
+    seasons: isSeries
+      ? [
+          { id: 'season-1', title: 'Season 1', index: 1, episodes },
+          { id: 'season-2', title: 'Season 2', index: 2, episodes: episodes.slice(3) }
+        ]
+      : [],
+    people: [
+      { kind: 'person', id: 'p1', title: 'Mara Voss', subtitle: 'Ada', image: art('Mara Voss', '#26364f', '#0b1624'), shape: 'square' },
+      { kind: 'person', id: 'p2', title: 'Ilya Chen', subtitle: 'Ren', image: art('Ilya Chen', '#3d2a4f', '#160b24'), shape: 'square' },
+      { kind: 'person', id: 'p3', title: 'Sofia Reyes', subtitle: 'June', image: art('Sofia Reyes', '#204034', '#0a1a14'), shape: 'square' }
+    ],
+    similar: movies.slice(2, 6),
+    collection: null,
+    rows: [
+      {
+        id: 'cast',
+        title: 'Cast',
+        shape: 'square',
+        items: [
+          { kind: 'person', id: 'p1', title: 'Mara Voss', subtitle: 'Ada', image: art('Mara Voss', '#26364f', '#0b1624'), shape: 'square' },
+          { kind: 'person', id: 'p2', title: 'Ilya Chen', subtitle: 'Ren', image: art('Ilya Chen', '#3d2a4f', '#160b24'), shape: 'square' },
+          { kind: 'person', id: 'p3', title: 'Sofia Reyes', subtitle: 'June', image: art('Sofia Reyes', '#204034', '#0a1a14'), shape: 'square' }
+        ]
+      },
+      { id: 'similar', title: 'More like this', shape: 'poster', items: movies.slice(2, 6) },
+      ...(isEpisode
+        ? [
+            { id: 'next', title: 'Next episode', shape: 'landscape' as const, items: [episodes[3]] },
+            { id: 'season', title: 'More from this season', shape: 'landscape' as const, items: episodes.filter((item) => item.id !== id) }
+          ]
+        : [])
+    ]
+  }
+}
+
+function settings(): Settings {
+  return {
+    maxBitrate: 20_000_000,
+    autoplayNext: true,
+    preferredAudioLanguage: null,
+    preferredSubtitleLanguage: null,
+    homeOrder: ['continue', 'nextup', 'media', 'latest-movies', 'latest-episodes', 'favourites'],
+    hiddenHomeRows: [],
+    railLibraries: null
+  }
+}
+
+let currentSettings = settings()
+
+export function registerMockIpc(): void {
+  app.setName('Jellyfin TV (demo)')
+  ipcMain.handle('auth:session', () => session)
+  ipcMain.handle('auth:status', () => session)
+  ipcMain.handle('auth:storage', () => 'keyring')
+  ipcMain.handle('auth:signIn', () => session)
+  ipcMain.handle('auth:quickConnectStart', () => ({ code: 'DEMO42', secret: 'demo' }))
+  ipcMain.handle('auth:quickConnectPoll', () => session)
+  ipcMain.handle('auth:quickConnectCancel', () => undefined)
+  ipcMain.handle('auth:signOut', () => undefined)
+  ipcMain.handle('auth:servers', () => [server])
+  ipcMain.handle('auth:addServer', () => server)
+  ipcMain.handle('auth:discover', () => [{ url: server.url, name: server.name, id: server.id }])
+
+  ipcMain.handle('catalog:home', () => home)
+  ipcMain.handle('catalog:cachedHome', () => home)
+  ipcMain.handle('catalog:browse', () => ({ libraries }))
+  ipcMain.handle('catalog:browseLibrary', (_event, libraryId: string) => {
+    const library = libraries.find((item) => item.id === libraryId) ?? libraries[0]
+    const items = libraryId === 'lib-tv' ? series : libraryId === 'lib-collections' ? [movies[0], series[0]] : movies
+    return { library, sort: 'newest', items, total: items.length, start: 0 }
+  })
+  ipcMain.handle('catalog:favourites', () => [movies[0], series[1], movies[3]])
+  ipcMain.handle('catalog:item', (_event, id: string) => detailFor(id))
+  ipcMain.handle('catalog:cachedItem', (_event, id: string) => detailFor(id))
+  ipcMain.handle('catalog:search', (_event, query: string) => {
+    const term = query.toLowerCase()
+    return {
+      movies: movies.filter((item) => item.title.toLowerCase().includes(term)),
+      series: series.filter((item) => item.title.toLowerCase().includes(term)),
+      episodes: episodes.filter((item) => item.title.toLowerCase().includes(term)),
+      collections: []
+    }
+  })
+
+  ipcMain.handle('favourites:toggle', (_event, _id: string, on: boolean) => on)
+  ipcMain.handle('watch:mark', (_event, _id: string, watched: boolean) => watched)
+
+  ipcMain.handle('playback:open', (_event, itemId: string): PlaybackData => {
+    const item = detailFor(itemId)
+    return {
+      itemId,
+      title: item.title,
+      subtitle: item.kind === 'episode' ? 'Ashfall · S1E3' : undefined,
+      image: item.image,
+      duration: 600_000,
+      resumeAt: item.resumeAt,
+      mode: 'hls',
+      url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      playSessionId: 'demo-session',
+      mediaSourceId: itemId,
+      playMethod: 'Transcode',
+      audioTracks: [{ index: 1, label: 'English · AAC', language: 'eng', codec: 'aac', channels: 2, selected: true }],
+      subtitleTracks: [
+        {
+          index: 2,
+          label: 'English',
+          language: 'eng',
+          codec: 'subrip',
+          isText: true,
+          deliveryUrl: 'demo',
+          selected: false
+        }
+      ],
+      audioStreamIndex: 1,
+      subtitleStreamIndex: null,
+      next: { id: 'episode-4', title: 'The Signal', subtitle: 'Ashfall · S1E4', image: episodes[3].image, minutes: 45 }
+    }
+  })
+  ipcMain.handle('playback:start', () => undefined)
+  ipcMain.handle('playback:progress', () => undefined)
+  ipcMain.handle('playback:stop', () => undefined)
+  ipcMain.handle('playback:flush', () => undefined)
+  ipcMain.handle('playback:captions', () => 'WEBVTT\n\n00:00.000 --> 00:05.000\nDemo subtitle\n')
+
+  ipcMain.handle('settings:get', () => currentSettings)
+  ipcMain.handle('settings:set', (_event, next: Partial<Settings>) => {
+    currentSettings = { ...currentSettings, ...next }
+    return currentSettings
+  })
+
+  ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('app:platform', () => process.platform)
+  ipcMain.handle('app:quit', () => app.quit())
+  ipcMain.handle('app:toggleFullscreen', () => undefined)
+  ipcMain.handle('app:initialItem', () => null)
+}

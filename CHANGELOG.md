@@ -1,0 +1,63 @@
+# Changelog
+
+## 0.1.1
+
+- Added **Check for updates** to the left rail. It reads the latest stable
+  GitHub release, shows the notes, downloads the AppImage, verifies it against
+  `SHA256SUMS.txt` and replaces the running file in place.
+- Resume works again: playback uses the account's saved position unless Start
+  over is chosen, and the saved position is no longer overwritten with zero.
+- Removed the fullscreen button from the player control bar; F11 still toggles
+  fullscreen.
+- Added the SteamOS AppImage installer, Steam library artwork, tag-driven
+  release workflow and release notes tooling.
+- Removed the top Search control; Search lives only in the left rail.
+- Left at the leftmost item of any carousel opens the rail. Right at a row's end
+  jumps to the first item of the next carousel, and the last carousel stays put.
+  Menu (`m` / Y / Start) also focuses the rail; Right from the rail returns to the
+  last content control.
+- Escape at Home now quits the app again. Escape/Backspace elsewhere go back and
+  close the player immediately.
+- Added a "Recently added episodes" shelf for TV libraries.
+- Home shelves can be reordered, hidden and restored from a dedicated
+  Settings → Manage Home screen, without carrying reorder controls on Home.
+- Show Jellyfin libraries as rail entries, with a Settings toggle for which
+  libraries appear.
+- The rail now pushes the page instead of covering the title, tabs and first
+  poster column while it is focused.
+- Fixed grid and Settings vertical navigation jumping back to the top; the pivot
+  animation also cannot be overwritten by a held key any more.
+- Vertical movement now chooses the nearest visual row first, then the closest
+  control across it, so Settings reorder buttons are reachable by remote.
+- Mouse/pointer focus updates the same focus state as the remote, so arrows carry
+  on from the control that was clicked.
+- Spatial picking now uses viewport coordinates, so navigation stays coherent
+  after a row or grid is scrolled.
+- Browse recovers focus into the new grid after changing library, and Settings
+  opens on Playback instead of Sign out.
+- Wider focus padding around rows, tabs and the search keyboard; Onboarding
+  panels no longer clip their top on short windows.
+- Removed grid row-pivoting that made vertical movement jump.
+- Multi-line tile titles instead of a hard, single-line ellipsis.
+- Home rows fade at the right edge, and the refresh/status pill sits at the top
+  instead of over content. The bottom scroll fade that looked like a dark band
+  was removed.
+
+## 0.1.0
+
+First working release.
+
+- Server discovery over UDP, Quick Connect and username/password sign-in.
+- Home: Continue watching, Next up, My media, Recently added movies, Recently
+  added TV and Favourites.
+- Browse libraries with Newest, Oldest, A–Z and Z–A sorting.
+- Search with an on-screen d-pad keyboard and live results.
+- Movie, series, season and episode pages, cast and More like this.
+- Player with direct play, HLS transcode, resume, progress reporting, paused
+  scrub, external/burned-in subtitles, audio tracks, quality, speed, fullscreen
+  and Up Next autoplay.
+- Favourite and watched/unwatched with optimistic updates.
+- Disk-first Home cache and in-memory detail cache.
+- TV focus engine for d-pad, keyboard, standard gamepad and Steam virtual pad.
+- Windows installer and portable builds; Linux AppImage target.
+- `JELLYFIN_MOCK=1` demo mode and a read-only `test:live` smoke script.

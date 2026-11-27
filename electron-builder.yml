@@ -1,0 +1,57 @@
+appId: tv.jellyfin.unofficial
+productName: Jellyfin TV
+copyright: Unofficial Jellyfin client. Not affiliated with the Jellyfin project.
+artifactName: ${productName}-${version}-${arch}.${ext}
+
+directories:
+  buildResources: build
+  output: release
+
+files:
+  - out/**
+  - package.json
+
+extraFiles:
+  - from: LICENSE
+    to: LICENSE
+  - from: ACKNOWLEDGEMENTS.md
+    to: ACKNOWLEDGEMENTS.md
+  - from: THIRD-PARTY-NOTICES.md
+    to: THIRD-PARTY-NOTICES.md
+  - from: licenses
+    to: licenses
+
+asar: true
+
+win:
+  icon: build/icon.png
+  target:
+    - nsis
+    - portable
+
+linux:
+  icon: build/icon.png
+  target:
+    - AppImage
+  category: AudioVideo
+  executableName: jellyfin-tv
+  # The release asset name the updater and packaging/install.sh both expect.
+  artifactName: Jellyfin-TV-${version}-x86_64.${ext}
+  # The installed .desktop filename, StartupWMClass and Electron's app_id all
+  # come from desktopName in package.json, so window association works.
+  syncDesktopName: true
+  synopsis: Unofficial TV-first Jellyfin client
+  desktop:
+    entry:
+      Name: Jellyfin TV
+      Comment: Unofficial TV-first Jellyfin client, made for a controller
+      Categories: AudioVideo;Video;
+      Keywords: jellyfin;media;tv;
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+
+portable:
+  artifactName: ${productName}-${version}-${arch}-portable.${ext}

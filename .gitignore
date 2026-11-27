@@ -1,0 +1,18 @@
+# Local-only Jellyfin test configuration and notes.
+# The jellyfin.local.* files are ignored; never commit or copy their contents.
+
+# Build output
+node_modules/
+out/
+release/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+*.log
+
+# Local test configuration and notes
+jellyfin.local.*
+.env
+.env.*
+!.env.example

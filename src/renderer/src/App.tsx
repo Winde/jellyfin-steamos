@@ -1,0 +1,700 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Card, HomeData, LibraryView, SessionInfo, Settings, UpdateInfo } from '@shared/types'
+import { useInput, type Action } from './input/useInput'
+import { focusFirst, getFocused, move, setFocused } from './nav/focus'
+import { NavRail, type RailSection } from './components/NavRail'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
+import { DelayedSpinner } from './components/ui'
+import { cleanError } from './lib/errors'
+import { Onboarding } from './screens/Onboarding'
+import { Home } from './screens/Home'
+import { Browse } from './screens/Browse'
+import { Favourites } from './screens/Favourites'
+import { Search } from './screens/Search'
+import { Detail, clearDetailCache } from './screens/Detail'
+import { SettingsScreen } from './screens/Settings'
+import { ManageHome } from './screens/ManageHome'
+import { Player, type PlayerHandle } from './player/Player'
+
+type Route =
+  | { name: 'onboarding' }
+  | { name: 'home'; feed?: HomeData }
+  | { name: 'browse'; libraryId?: string }
+  | { name: 'favourites' }
+  | { name: 'search' }
+  | { name: 'settings' }
+  | { name: 'manage-home' }
+  | { name: 'item'; id: string; card?: Card; libraryId?: string }
+
+interface Entry {
+  id: number
+  route: Route
+}
+
+type UpdateState = UpdatePrompt | { name: 'checking' }
+
+const emptySession: SessionInfo = {
+  signedIn: false,
+  server: null,
+  user: null,
+  storage: 'unavailable'
+}
+
+function routeElement(id: number): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-route-id="${id}"]`)
+}
+
+export default function App(): React.JSX.Element {
+  const [stack, setStack] = useState<Entry[]>([])
+  const [session, setSession] = useState<SessionInfo>(emptySession)
+  const [version, setVersion] = useState<string | null>(null)
+  const [autoplayNext, setAutoplayNext] = useState(true)
+  const [appSettings, setAppSettings] = useState<Settings | null>(null)
+  const [libraries, setLibraries] = useState<LibraryView[]>([])
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [player, setPlayer] = useState<{ itemId: string; startAtMs?: number } | null>(null)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [update, setUpdate] = useState<UpdateState | null>(null)
+  const [knownUpdate, setKnownUpdate] = useState<UpdateInfo | null>(null)
+  const [booted, setBooted] = useState(false)
+  const playerRef = useRef<PlayerHandle>(null)
+  const nextId = useRef(0)
+  const stackRef = useRef<Entry[]>([])
+  stackRef.current = stack
+  const lastFocus = useRef<HTMLElement | null>(null)
+  const dialogReturn = useRef<HTMLElement | null>(null)
+  const updateReturn = useRef<HTMLElement | null>(null)
+  const focusByRoute = useRef(new Map<number, HTMLElement>())
+  const seenRoutes = useRef<number[]>([])
+  const activeRouteId = useRef<number | null>(null)
+
+  const rememberFocus = useCallback(() => {
+    const active = stackRef.current[stackRef.current.length - 1]
+    const focused = getFocused()
+    if (!active || !focused?.isConnected) return
+    const route = routeElement(active.id)
+    if (route?.contains(focused)) focusByRoute.current.set(active.id, focused)
+  }, [])
+
+  const push = useCallback(
+    (route: Route) => {
+      rememberFocus()
+      setStack((current) => [...current, { id: nextId.current++, route }])
+    },
+    [rememberFocus]
+  )
+
+  const reset = useCallback(
+    (route: Route) => {
+      if (!stackRef.current.length) {
+        setStack([{ id: nextId.current++, route }])
+        return
+      }
+      rememberFocus()
+      setStack([{ id: nextId.current++, route }])
+    },
+    [rememberFocus]
+  )
+
+  const back = useCallback(() => {
+    if (stackRef.current.length <= 1) return
+    rememberFocus()
+    setStack((current) => (current.length > 1 ? current.slice(0, -1) : current))
+  }, [rememberFocus])
+
+  const openCard = useCallback(
+    (card: Card) => {
+      if (card.kind === 'person') return
+      if (card.kind === 'library') {
+        push({ name: 'browse', libraryId: card.id })
+        return
+      }
+      const top = stackRef.current[stackRef.current.length - 1]
+      const libraryId =
+        top?.route.name === 'browse'
+          ? top.route.libraryId
+          : top?.route.name === 'item'
+            ? top.route.libraryId
+            : undefined
+      push({ name: 'item', id: card.id, card, libraryId })
+    },
+    [push]
+  )
+
+  const openSeries = useCallback(
+    (id: string) => {
+      const current = stackRef.current
+      const top = current[current.length - 1]
+      const previous = current[current.length - 2]
+      rememberFocus()
+      if (previous?.route.name === 'item' && previous.route.id === id) {
+        setStack(current.slice(0, -1))
+        return
+      }
+      const libraryId = top?.route.name === 'item' ? top.route.libraryId : undefined
+      const without = current.filter((entry) => !(entry.route.name === 'item' && entry.route.id === id))
+      setStack([...without, { id: nextId.current++, route: { name: 'item', id, libraryId } }])
+    },
+    [rememberFocus]
+  )
+
+  const play = useCallback((itemId: string, startAtMs?: number) => {
+    lastFocus.current = getFocused()
+    setPlayer({ itemId, startAtMs })
+  }, [])
+
+  const closePlayer = useCallback(() => {
+    setPlayer(null)
+    setRefreshKey((key) => key + 1)
+    const previous = lastFocus.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  const playNext = useCallback((itemId: string) => {
+    setPlayer({ itemId })
+  }, [])
+
+  const goHome = useCallback(() => {
+    if (stackRef.current[stackRef.current.length - 1]?.route.name === 'home') return
+    reset({ name: 'home' })
+  }, [reset])
+
+  const openSearch = useCallback(() => {
+    if (stackRef.current[stackRef.current.length - 1]?.route.name === 'search') return
+    push({ name: 'search' })
+  }, [push])
+
+  const replaceTop = useCallback((route: Route) => {
+    setStack((current) =>
+      current.length
+        ? [...current.slice(0, -1), { id: current[current.length - 1].id, route }]
+        : current
+    )
+  }, [])
+
+  const openBrowse = useCallback(() => {
+    const top = stackRef.current[stackRef.current.length - 1]
+    if (top?.route.name === 'browse') {
+      if (!top.route.libraryId) return
+      replaceTop({ name: 'browse' })
+      return
+    }
+    push({ name: 'browse' })
+  }, [push, replaceTop])
+
+  const openFavourites = useCallback(() => {
+    if (stackRef.current[stackRef.current.length - 1]?.route.name === 'favourites') return
+    push({ name: 'favourites' })
+  }, [push])
+
+  const openSettings = useCallback(() => {
+    const top = stackRef.current[stackRef.current.length - 1]
+    if (top?.route.name === 'settings') return
+    if (top?.route.name === 'manage-home') {
+      replaceTop({ name: 'settings' })
+      return
+    }
+    push({ name: 'settings' })
+  }, [push, replaceTop])
+
+  const openLibrary = useCallback(
+    (libraryId: string) => {
+      const top = stackRef.current[stackRef.current.length - 1]
+      if (top?.route.name === 'browse') {
+        if (top.route.libraryId === libraryId) return
+        replaceTop({ name: 'browse', libraryId })
+        return
+      }
+      push({ name: 'browse', libraryId })
+    },
+    [push, replaceTop]
+  )
+
+  const loadPreferences = useCallback(async () => {
+    const [settingsResult, browseResult] = await Promise.allSettled([
+      window.jellyfin.settings.get(),
+      window.jellyfin.catalog.browse()
+    ])
+    if (settingsResult.status === 'fulfilled') {
+      setAppSettings(settingsResult.value)
+      setAutoplayNext(settingsResult.value.autoplayNext)
+    }
+    if (browseResult.status === 'fulfilled') {
+      setLibraries(browseResult.value.libraries)
+    }
+  }, [])
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const status = await window.jellyfin.auth.status()
+      setSession(status)
+      if (!status.signedIn) {
+        setAppSettings(null)
+        setLibraries([])
+        setStack([{ id: nextId.current++, route: { name: 'onboarding' } }])
+      }
+    } catch {
+      // Keep the optimistic session; the next screen read decides.
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const boot = async (): Promise<void> => {
+      try {
+        const [stored, feed, initialItem, appVersion] = await Promise.all([
+          window.jellyfin.auth.session(),
+          window.jellyfin.catalog.cachedHome().catch(() => null),
+          window.jellyfin.app.initialItem().catch(() => null),
+          window.jellyfin.app.version().catch(() => null)
+        ])
+        if (cancelled) return
+        setSession(stored)
+        setVersion(appVersion)
+        if (stored.signedIn) void loadPreferences()
+        if (stored.signedIn) {
+          const home: Entry = { id: nextId.current++, route: { name: 'home', feed: feed ?? undefined } }
+          setStack(initialItem ? [home, { id: nextId.current++, route: { name: 'item', id: initialItem } }] : [home])
+        } else {
+          setStack([{ id: nextId.current++, route: { name: 'onboarding' } }])
+        }
+        setBooted(true)
+        if (stored.signedIn) void refreshSession()
+      } catch {
+        if (!cancelled) {
+          setStack([{ id: nextId.current++, route: { name: 'onboarding' } }])
+          setBooted(true)
+        }
+      }
+    }
+    void boot()
+    return () => {
+      cancelled = true
+    }
+  }, [loadPreferences, refreshSession])
+
+  useLayoutEffect(() => {
+    const activeId = stack[stack.length - 1]?.id ?? null
+    const previousId = activeRouteId.current
+    const known = seenRoutes.current
+    if (activeId !== previousId) {
+      const focused = getFocused()
+      const previousRoute = previousId === null ? null : routeElement(previousId)
+      if (previousId !== null && previousRoute && focused?.isConnected && previousRoute.contains(focused)) {
+        focusByRoute.current.set(previousId, focused)
+      }
+      if (activeId !== null) {
+        const activeRoute = routeElement(activeId)
+        const saved = focusByRoute.current.get(activeId)
+        if (activeRoute && saved?.isConnected && activeRoute.contains(saved)) setFocused(saved)
+        else if (activeRoute && known.includes(activeId)) focusFirst(undefined, activeRoute)
+      }
+      activeRouteId.current = activeId
+    }
+    seenRoutes.current = stack.map((entry) => entry.id)
+    const present = new Set(seenRoutes.current)
+    for (const id of focusByRoute.current.keys()) if (!present.has(id)) focusByRoute.current.delete(id)
+  }, [stack])
+
+  const signOut = useCallback(async () => {
+    setConfirmSignOut(false)
+    await window.jellyfin.auth.signOut().catch(() => {})
+    clearDetailCache()
+    setSession(emptySession)
+    reset({ name: 'onboarding' })
+  }, [reset])
+
+  const requestSignOut = useCallback(() => {
+    dialogReturn.current = getFocused()
+    setConfirmSignOut(true)
+  }, [])
+
+  const cancelSignOut = useCallback(() => {
+    setConfirmSignOut(false)
+    const previous = dialogReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  const checkForUpdates = useCallback(async () => {
+    // The rail already names a release; show it again rather than spend
+    // another round trip on the same answer.
+    if (knownUpdate) {
+      setUpdate({
+        name: 'available',
+        current: knownUpdate.current,
+        latest: knownUpdate.latest,
+        canInstall: knownUpdate.canInstall
+      })
+      return
+    }
+    setUpdate({ name: 'checking' })
+    try {
+      const info = await window.jellyfin.updates.check()
+      if (!info.available) {
+        setKnownUpdate(null)
+        setUpdate({ name: 'current', version: info.current })
+        return
+      }
+      setKnownUpdate(info)
+      setUpdate({
+        name: 'available',
+        current: info.current,
+        latest: info.latest,
+        canInstall: info.canInstall
+      })
+    } catch (error) {
+      setUpdate({ name: 'failed', stage: 'check', reason: cleanError(error) })
+    }
+  }, [knownUpdate])
+
+  const requestUpdateCheck = useCallback(() => {
+    if (
+      update?.name === 'checking' ||
+      update?.name === 'installing' ||
+      update?.name === 'closing'
+    ) {
+      return
+    }
+    updateReturn.current = getFocused()
+    void checkForUpdates()
+  }, [checkForUpdates, update?.name])
+
+  const installUpdate = useCallback(async () => {
+    if (!knownUpdate) return
+    setUpdate({ name: 'installing', latest: knownUpdate.latest })
+    try {
+      // The main process downloads, verifies and swaps the AppImage in, then
+      // schedules a relaunch. This window goes away on its own from here; the
+      // closing state tells the viewer to open the app again from Steam.
+      await window.jellyfin.updates.install()
+      setUpdate({ name: 'closing', latest: knownUpdate.latest })
+    } catch (error) {
+      setUpdate({ name: 'failed', stage: 'install', reason: cleanError(error) })
+    }
+  }, [knownUpdate])
+
+  const retryUpdate = useCallback(() => {
+    if (update?.name === 'failed' && update.stage === 'install') void installUpdate()
+    else void checkForUpdates()
+  }, [update, installUpdate, checkForUpdates])
+
+  const closeUpdate = useCallback(() => {
+    setUpdate(null)
+    const previous = updateReturn.current
+    // The rail may have been dismissed while the check ran; its buttons are
+    // inert then, so hand focus back to the screen instead.
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  useInput((action: Action) => {
+    if (action === 'escape') {
+      if (player) {
+        closePlayer()
+        return
+      }
+      if (update && update.name !== 'checking') {
+        if (update.name === 'installing' || update.name === 'closing') return
+        closeUpdate()
+        return
+      }
+      if (confirmSignOut) {
+        cancelSignOut()
+        return
+      }
+      const active = document.activeElement as HTMLElement | null
+      if (active instanceof HTMLInputElement) {
+        active.blur()
+        const next = document.querySelector<HTMLElement>('[data-focus]:not(input)')
+        if (next) setFocused(next)
+        return
+      }
+      if (stackRef.current.length > 1) {
+        back()
+        return
+      }
+      const top = stackRef.current[stackRef.current.length - 1]
+      if (top?.route.name === 'onboarding') {
+        window.dispatchEvent(new Event('jellyfin:onboarding-back'))
+        return
+      }
+      void window.jellyfin.app.quit()
+      return
+    }
+    if (player) {
+      playerRef.current?.handle(action)
+      return
+    }
+    // The update dialog is modal as well. Installing and closing have no
+    // cancel: the file is on its way in and the app is about to quit, so a
+    // press must not land behind the backdrop.
+    if (update && update.name !== 'checking') {
+      if (update.name === 'installing' || update.name === 'closing') return
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back') closeUpdate()
+      return
+    }
+    if (confirmSignOut) {
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back') cancelSignOut()
+      return
+    }
+    switch (action) {
+      case 'up':
+      case 'down':
+      case 'left':
+      case 'right':
+        move(action)
+        return
+      case 'accept': {
+        const active = document.activeElement as HTMLElement | null
+        if (active instanceof HTMLInputElement) {
+          active.form?.requestSubmit()
+          return
+        }
+        active?.click()
+        return
+      }
+      case 'back': {
+        const active = document.activeElement as HTMLElement | null
+        if (active instanceof HTMLInputElement) {
+          active.blur()
+          const next = document.querySelector<HTMLElement>('[data-focus]:not(input)')
+          if (next) setFocused(next)
+          return
+        }
+        if (stack.length <= 1) {
+          const top = stackRef.current[stackRef.current.length - 1]
+          if (top?.route.name === 'onboarding') {
+            window.dispatchEvent(new Event('jellyfin:onboarding-back'))
+            return
+          }
+          void window.jellyfin.app.quit()
+          return
+        }
+        back()
+        return
+      }
+      case 'menu': {
+        const rail = document.querySelector<HTMLElement>('.rail')
+        if (!rail) return
+        const active =
+          rail.querySelector<HTMLElement>('.rail__item.is-active, .rail__item[aria-current="page"]') ??
+          rail.querySelector<HTMLElement>('[data-focus]')
+        if (active) setFocused(active)
+        return
+      }
+      case 'search':
+        openSearch()
+        return
+      default:
+        return
+    }
+  })
+
+  const current = stack[stack.length - 1]
+  if (!booted || !current) {
+    return (
+      <div className="screen screen--center">
+        <DelayedSpinner label="Loading Jellyfin" />
+      </div>
+    )
+  }
+
+  const showRail = current.route.name !== 'onboarding'
+  const activeSection: RailSection | null =
+    current.route.name === 'home'
+      ? 'home'
+      : current.route.name === 'browse'
+        ? current.route.libraryId
+          ? null
+          : 'browse'
+        : current.route.name === 'favourites'
+          ? 'favourites'
+          : current.route.name === 'search'
+            ? 'search'
+            : current.route.name === 'settings'
+              ? 'settings'
+              : current.route.name === 'manage-home'
+                ? 'settings'
+                : current.route.name === 'item'
+                ? current.route.libraryId
+                  ? null
+                  : 'home'
+                : null
+
+  const activeLibraryId =
+    current.route.name === 'browse'
+      ? (current.route.libraryId ?? null)
+      : current.route.name === 'item'
+        ? (current.route.libraryId ?? null)
+        : null
+  const railLibraries =
+    appSettings?.railLibraries == null
+      ? libraries
+      : libraries.filter((library) => appSettings.railLibraries?.includes(library.id))
+
+  const renderRoute = (route: Route): React.JSX.Element | null => {
+    switch (route.name) {
+      case 'onboarding':
+        return (
+          <Onboarding
+            onSignedIn={() => {
+              void window.jellyfin.auth.status().then((status) => {
+                clearDetailCache()
+                setSession(status)
+                void loadPreferences()
+                reset({ name: 'home' })
+              })
+            }}
+          />
+        )
+      case 'home':
+        return (
+          <Home
+            onOpen={openCard}
+            refreshKey={refreshKey}
+            initial={route.feed}
+          />
+        )
+      case 'browse':
+        return (
+          <Browse
+            onOpen={openCard}
+            initialLibraryId={route.libraryId}
+            onLibraryChange={openLibrary}
+          />
+        )
+      case 'favourites':
+        return <Favourites onOpen={openCard} refreshKey={refreshKey} />
+      case 'search':
+        return <Search onOpen={openCard} />
+      case 'settings':
+        return (
+          <SettingsScreen
+            session={session}
+            onSignOut={requestSignOut}
+            onManageHome={() => push({ name: 'manage-home' })}
+            onSettingsChanged={(next) => {
+              setAppSettings(next)
+              setAutoplayNext(next.autoplayNext)
+              setRefreshKey((key) => key + 1)
+              void loadPreferences()
+            }}
+          />
+        )
+      case 'manage-home':
+        return (
+          <ManageHome
+            onSettingsChanged={(next) => {
+              setAppSettings(next)
+              setRefreshKey((key) => key + 1)
+              void loadPreferences()
+            }}
+          />
+        )
+      case 'item':
+        return (
+          <Detail
+            itemId={route.id}
+            card={route.card}
+            onOpen={openCard}
+            onOpenSeries={(id) => openSeries(id)}
+            onPlay={play}
+            refreshKey={refreshKey}
+            onDataChanged={() => setRefreshKey((key) => key + 1)}
+          />
+        )
+      default:
+        return null
+    }
+  }
+
+  return (
+    <div className={`app${showRail ? ' app--rail' : ''}`}>
+      <div className="app__body">
+        {showRail ? (
+          <NavRail
+            active={activeSection}
+            activeLibraryId={activeLibraryId}
+            libraries={railLibraries}
+            onHome={goHome}
+            onBrowse={openBrowse}
+            onFavourites={openFavourites}
+            onSearch={openSearch}
+            onSettings={openSettings}
+            onLibrary={openLibrary}
+            onSignOut={requestSignOut}
+            userName={session.user?.name ?? null}
+            serverName={session.server?.name ?? null}
+            version={version}
+            checking={update?.name === 'checking'}
+            availableVersion={knownUpdate?.latest ?? null}
+            onCheckForUpdates={requestUpdateCheck}
+          />
+        ) : null}
+        {stack.map((entry, index) => (
+          <div
+            key={entry.id}
+            className="route"
+            data-route-id={entry.id}
+            style={{ display: index === stack.length - 1 ? 'block' : 'none' }}
+          >
+            {renderRoute(entry.route)}
+          </div>
+        ))}
+      </div>
+
+      {confirmSignOut ? (
+        <ConfirmDialog
+          title="Sign out?"
+          message="You will need to sign in again to use this server."
+          onCancel={cancelSignOut}
+          actions={[
+            { label: 'Cancel', onSelect: cancelSignOut, variant: 'primary' },
+            { label: 'Sign out', onSelect: () => void signOut(), variant: 'danger' }
+          ]}
+        />
+      ) : null}
+
+      {update && update.name !== 'checking' ? (
+        <UpdateDialog
+          key={update.name}
+          prompt={update}
+          onClose={closeUpdate}
+          onInstall={() => void installUpdate()}
+          onRetry={retryUpdate}
+        />
+      ) : null}
+
+      {player ? (
+        <Player
+          key={player.itemId}
+          ref={playerRef}
+          itemId={player.itemId}
+          startAtMs={player.startAtMs}
+          autoplayNext={autoplayNext}
+          onClose={closePlayer}
+          onPlayNext={playNext}
+        />
+      ) : null}
+    </div>
+  )
+}

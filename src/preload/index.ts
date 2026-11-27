@@ -1,0 +1,69 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  BrowseSort,
+  JellyfinApi,
+  PlaybackOptions,
+  ProgressReport,
+  Settings,
+  StopReport
+} from '@shared/types'
+
+const api: JellyfinApi = {
+  auth: {
+    session: () => ipcRenderer.invoke('auth:session'),
+    status: () => ipcRenderer.invoke('auth:status'),
+    storage: () => ipcRenderer.invoke('auth:storage'),
+    signIn: (serverUrl, username, password) =>
+      ipcRenderer.invoke('auth:signIn', serverUrl, username, password),
+    quickConnectStart: (serverUrl) => ipcRenderer.invoke('auth:quickConnectStart', serverUrl),
+    quickConnectPoll: (secret) => ipcRenderer.invoke('auth:quickConnectPoll', secret),
+    quickConnectCancel: () => ipcRenderer.invoke('auth:quickConnectCancel'),
+    signOut: () => ipcRenderer.invoke('auth:signOut'),
+    servers: () => ipcRenderer.invoke('auth:servers'),
+    addServer: (serverUrl) => ipcRenderer.invoke('auth:addServer', serverUrl),
+    discover: () => ipcRenderer.invoke('auth:discover')
+  },
+  catalog: {
+    home: () => ipcRenderer.invoke('catalog:home'),
+    cachedHome: () => ipcRenderer.invoke('catalog:cachedHome'),
+    browse: () => ipcRenderer.invoke('catalog:browse'),
+    favourites: () => ipcRenderer.invoke('catalog:favourites'),
+    browseLibrary: (libraryId: string, sort: BrowseSort, start?: number) =>
+      ipcRenderer.invoke('catalog:browseLibrary', libraryId, sort, start),
+    item: (id) => ipcRenderer.invoke('catalog:item', id),
+    cachedItem: (id) => ipcRenderer.invoke('catalog:cachedItem', id),
+    search: (query) => ipcRenderer.invoke('catalog:search', query)
+  },
+  favourites: {
+    toggle: (itemId, on) => ipcRenderer.invoke('favourites:toggle', itemId, on)
+  },
+  watch: {
+    mark: (itemId, watched) => ipcRenderer.invoke('watch:mark', itemId, watched)
+  },
+  playback: {
+    open: (itemId, options?: PlaybackOptions) => ipcRenderer.invoke('playback:open', itemId, options),
+    start: (report: ProgressReport) => ipcRenderer.invoke('playback:start', report),
+    progress: (report: ProgressReport) => ipcRenderer.invoke('playback:progress', report),
+    stop: (report: StopReport) => ipcRenderer.invoke('playback:stop', report),
+    flush: () => ipcRenderer.invoke('playback:flush'),
+    captions: (url: string) => ipcRenderer.invoke('playback:captions', url)
+  },
+  app: {
+    version: () => ipcRenderer.invoke('app:version'),
+    platform: () => ipcRenderer.invoke('app:platform'),
+    quit: () => ipcRenderer.invoke('app:quit'),
+    toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
+    initialItem: () => ipcRenderer.invoke('app:initialItem')
+  },
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    set: (next: Partial<Settings>) => ipcRenderer.invoke('settings:set', next)
+  },
+  updates: {
+    check: () => ipcRenderer.invoke('updates:check'),
+    notes: () => ipcRenderer.invoke('updates:notes'),
+    install: () => ipcRenderer.invoke('updates:install')
+  }
+}
+
+contextBridge.exposeInMainWorld('jellyfin', api)

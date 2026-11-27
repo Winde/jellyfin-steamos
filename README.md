@@ -1,0 +1,168 @@
+# Jellyfin TV (working title)
+
+An unofficial, TV-first Jellyfin client built with Electron, React and TypeScript.
+It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
+reference client, and implements Jellyfin's REST API playback and library model.
+
+**Status: 0.1.1.** A working movie/TV client: connect to a server, browse, search,
+play, resume, choose subtitles/audio/quality, favourite and mark watched.
+
+## Run it
+
+Requires Node.js 22.12 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+The first screen discovers Jellyfin servers on the LAN (UDP 7359). Pick one and
+approve the six-character Quick Connect code in the Jellyfin web UI or mobile
+app, or enter a username and password.
+
+```bash
+npm run verify     # typecheck + unit tests
+npm run build      # production bundle
+npm run test:live  # read-only smoke check; needs JELLYFIN_URL and credentials
+npm run build:win  # Windows installer/portable
+npm run build:linux
+```
+
+### Demo mode
+
+No server needed:
+
+```bash
+JELLYFIN_MOCK=1 npm run dev
+```
+
+Demo mode is development-only and never active in a packaged build. It serves
+fixture rows, detail pages and a public HLS test stream.
+
+### Dev helpers
+
+- `JELLYFIN_OPEN=<itemId>` opens a detail page at launch.
+- `JELLYFIN_SHOT=<path>` renders the app, saves a PNG and quits (development only).
+- `JELLYFIN_SHOT_SCRIPT` runs JavaScript before the capture, for example
+  `document.querySelector('.tile').click()`.
+- `JELLYFIN_MOCK=1` uses the fixture server.
+- `JELLYFIN_URL`, `JELLYFIN_USERNAME`, `JELLYFIN_PASSWORD` are read by live
+  integration checks.
+
+## Install on SteamOS
+
+The AppImage is the only published Linux build. In Desktop Mode, with Steam
+running:
+
+```sh
+curl -fsSL https://github.com/Winde/jellyfin-steamos/releases/latest/download/install.sh | bash
+```
+
+The installer verifies the download, puts it in `~/Applications`, adds a Steam
+shortcut and applies the library artwork. See
+[docs/install-steamos.md](docs/install-steamos.md) for the manual path,
+controller layout, updates and troubleshooting.
+
+Once installed, **Check for updates** at the foot of the left rail downloads and
+verifies a new AppImage and asks you to reopen the app from Steam.
+
+## What works in 0.1.1
+
+- Server discovery, Quick Connect and username/password sign-in.
+- Home rows: Continue watching, Next up, My media, Recently added movies,
+  Recently added episodes, Favourites.
+- Browse every video library with Newest / Oldest / A–Z / Z–A.
+- Search with a d-pad on-screen keyboard and live results.
+- Movie, series, season and episode pages, cast and More like this.
+- Player: direct play, HLS transcode through hls.js, resume, progress reporting,
+  paused scrub, subtitles (external VTT, image subtitles burned in), audio track,
+  quality, speed, fullscreen and Up Next autoplay.
+- Favourite and watched/unwatched, optimistic and confirmed by the server.
+- Reorder Home shelves, hide and restore them, and choose which libraries get
+  their own rail entry, from Settings → Manage Home / Libraries.
+- **Check for updates** in the rail reads GitHub Releases, shows the notes and
+  installs a verified AppImage in place.
+- Recently added episodes for TV libraries.
+- Disk-first Home cache, with detail pages kept in memory for Back and re-reads.
+  Home revalidates on focus and reconnect.
+- TV focus engine: d-pad, keyboard, standard gamepad, Steam virtual pad.
+
+## Controls
+
+| Action | Remote / keyboard | Gamepad |
+|---|---|---|
+| Move | Arrows | D-pad / left stick |
+| Select | Enter, Space, OK | A |
+| Back | Escape, Backspace, GoBack | B |
+| Menu / player controls | `m` | Y / Start |
+| Search | `/` | rail |
+| Seek ±10 s | player ← / → | player ← / → |
+| Seek ±60 s | — | LT / RT |
+| Play/pause | MediaPlayPause | A in player |
+| Fullscreen | F11 | — |
+| Quit | Ctrl+Q, Esc/Backspace at the root | B at the root |
+
+Outside the player, Menu (`m` / Y / Start) focuses the left rail. Left moves to
+the previous item and, at a carousel's leftmost item, opens the rail. Right
+moves to the next item and, at the end of a carousel, jumps to the first item of
+the next carousel; the last carousel stays on its final item. Escape, Backspace
+and a remote's Back close the player immediately. The gamepad's B steps back
+through an open panel, the scrubber and the control bar first, matching the TV
+player grammar.
+
+## How it works
+
+```
+main process
+  JellyfinClient       REST, auth, device profile, playback negotiation
+  SessionStore         server + user + token + device id (safeStorage)
+  ProgressQueue        batched /Sessions/Playing/* reports, disk-backed
+  HomeStore/PageStore  account-scoped caches, atomic writes
+        │ IPC
+renderer (React)        ▼
+  focus engine          spatial navigation from d-pad / stick / arrows
+  screens               onboarding, home, browse, search, detail, settings
+  hls.js                transcoded HLS playback
+```
+
+The renderer never talks to the Jellyfin API. Authentication, library reads,
+progress writes and media negotiation stay in the main process. The one
+documented exception is the media URL itself, which Chromium needs to play.
+
+## Known limits
+
+- Movies, series, seasons, episodes and box sets. No music, books, photos,
+  Live TV/DVR or SyncPlay yet.
+- One stored account per install. Switching user means signing out and in.
+- HEVC/MKV generally transcodes to H.264; MP4/H.264 can direct play. The device
+  profile is built from the platform's codec probe.
+- Updates are a manual **Check for updates**; nothing installs silently.
+- 4K/HDR tuning and trickplay thumbnails are follow-ups.
+- Live end-to-end tests need a Jellyfin account; the repository contains no
+  credentials or server addresses.
+
+## Local configuration
+
+The test server's address, ids and notes are kept in gitignored
+`jellyfin.local.json` and `jellyfin.local.md`. They are not part of the
+repository. Integration tests take `JELLYFIN_URL`, `JELLYFIN_USERNAME` and
+`JELLYFIN_PASSWORD` (or `JELLYFIN_TOKEN`) from the environment.
+
+## Documents
+
+- [docs/plan.md](docs/plan.md) — scope, architecture, milestones.
+- [docs/ux.md](docs/ux.md) — screen-by-screen UX and focus rules.
+- [docs/jellyfin-api.md](docs/jellyfin-api.md) — endpoints and playback contract.
+- [docs/install-steamos.md](docs/install-steamos.md) — AppImage, Steam shortcut,
+  controller layout and updates.
+- [docs/releasing.md](docs/releasing.md) — tags, artifacts and release notes.
+
+## Legal
+
+Unofficial and unaffiliated with the Jellyfin project. Jellyfin is a trademark
+of the Jellyfin project. The app bundles no Jellyfin artwork or media and loads
+everything from the user's own server at runtime.
+
+MIT for this project's own code. See [LICENSE](LICENSE),
+[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) and
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
