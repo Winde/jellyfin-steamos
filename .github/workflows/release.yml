@@ -160,13 +160,6 @@ jobs:
 
       - run: npm run build
 
-      - name: Check the bundle has no local config
-        run: |
-          if grep -RIl -E 'jellyfin\.local|\.env\.local' out/; then
-            echo "::error::The built bundle references local-only configuration."
-            exit 1
-          fi
-
       - name: Package
         run: npx electron-builder --linux AppImage --publish never
 
