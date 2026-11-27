@@ -190,7 +190,7 @@ export function Onboarding({ onSignedIn }: { onSignedIn: () => void }): React.JS
                   tabIndex={-1}
                   value={address}
                   onChange={(event) => setAddress(event.target.value)}
-                  placeholder="jellyfin.local:8096"
+                  placeholder="jellyfin.example.com:8096"
                 />
               </label>
               <button
