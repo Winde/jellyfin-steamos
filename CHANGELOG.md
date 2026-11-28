@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- The HDR preference buttons are usable on SDR displays: the choice is stored
+  and applies when an HDR display is connected, while playback stays SDR until
+  then.
+- Disabled tabs are visibly muted, so they no longer look clickable.
+
 ## 0.1.2
 
 - Quality options now include 120 Mbps and **No limit** in Settings and the

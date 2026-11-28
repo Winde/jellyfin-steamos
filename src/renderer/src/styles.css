@@ -775,6 +775,17 @@ button {
   color: var(--fg);
 }
 
+.tab:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.tab:disabled.is-active {
+  color: var(--muted);
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
 /* ------------------------------------------------------------------ grid */
 
 .grid {

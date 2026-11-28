@@ -390,7 +390,8 @@ export function SettingsScreen({
                 className={`tab${current?.hdrEnabled ? ' is-active' : ''}`}
                 data-focus
                 tabIndex={-1}
-                disabled={!current || !hdrSupported}
+                aria-pressed={current?.hdrEnabled === true}
+                disabled={!current}
                 onClick={() => void update({ hdrEnabled: true })}
               >
                 HDR on
@@ -400,7 +401,8 @@ export function SettingsScreen({
                 className={`tab${current && !current.hdrEnabled ? ' is-active' : ''}`}
                 data-focus
                 tabIndex={-1}
-                disabled={!current || !hdrSupported}
+                aria-pressed={current?.hdrEnabled === false}
+                disabled={!current}
                 onClick={() => void update({ hdrEnabled: false })}
               >
                 HDR off
@@ -409,7 +411,7 @@ export function SettingsScreen({
             <p className="settings__hint">
               {hdrSupported
                 ? 'Takes effect on the next playback.'
-                : 'HDR is unavailable on this display; the setting applies when an HDR display is connected.'}
+                : 'This display is SDR. The choice is stored and applies when an HDR display is connected.'}
             </p>
           </section>
 

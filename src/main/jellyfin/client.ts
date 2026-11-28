@@ -53,7 +53,7 @@ import type {
   SessionUser
 } from './types'
 
-const VERSION = '0.1.2'
+const VERSION = '0.1.3'
 const CARD_FIELDS = 'ProductionYear,SeriesId,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
 const DETAIL_FIELDS =
   'Overview,Genres,ProductionYear,People,ProviderIds,Taglines,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'

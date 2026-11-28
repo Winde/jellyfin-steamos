@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.1.2.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.1.3.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched.
 
 ## Run it
@@ -66,7 +66,7 @@ controller layout, updates and troubleshooting.
 Once installed, **Check for updates** at the foot of the left rail downloads and
 verifies a new AppImage and asks you to reopen the app from Steam.
 
-## What works in 0.1.2
+## What works in 0.1.3
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,

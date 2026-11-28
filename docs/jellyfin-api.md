@@ -47,7 +47,7 @@ same-origin or proxy fallback. See [plan.md](plan.md#77-token-handling-and-media
 Every authenticated call carries one consistent header:
 
 ```
-Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<stable-id>", Version="0.1.2", Token="<access-token>"
+Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<stable-id>", Version="0.1.3", Token="<access-token>"
 ```
 
 - `DeviceId` is generated once per install and never changes across sign-ins.
@@ -61,7 +61,7 @@ Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId
 ```
 POST /Users/AuthenticateByName
 Content-Type: application/json
-Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<id>", Version="0.1.2"
+Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<id>", Version="0.1.3"
 
 { "Username": "<username>", "Pw": "<password>" }
 ```
