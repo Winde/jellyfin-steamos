@@ -335,11 +335,11 @@ Search
    Jellyfin TV
    Choose a server
 
-   [ Home server · jellyfin.local ]      ← discovered, focused
+   [ Home server · jellyfin.example.com ]      ← discovered, focused
    [ Enter address manually ]
    ```
    Discovery is a UDP broadcast; the list updates as replies arrive. Manual entry
-   accepts `jellyfin.local`, `jellyfin.local:8096`, or a full URL.
+   accepts `jellyfin.example.com`, `jellyfin.example.com:8096`, or a full URL.
 
 2. **Sign in**
    ```

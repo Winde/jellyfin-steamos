@@ -150,10 +150,11 @@ documented exception is the media URL itself, which Chromium needs to play.
 
 ## Local configuration
 
-The test server's address, ids and notes are kept in gitignored
-`jellyfin.local.json` and `jellyfin.local.md`. They are not part of the
-repository. Integration tests take `JELLYFIN_URL`, `JELLYFIN_USERNAME` and
-`JELLYFIN_PASSWORD` (or `JELLYFIN_TOKEN`) from the environment.
+The test server's address, ids and notes live **outside this repository**, for
+example in `%USERPROFILE%\jellyfin-local\` on the development machine. Do not
+copy them into the checkout, even as a gitignored file. Integration tests take
+`JELLYFIN_URL`, `JELLYFIN_USERNAME` and `JELLYFIN_PASSWORD` (or
+`JELLYFIN_TOKEN`) from the environment.
 
 ## Documents
 

@@ -11,7 +11,9 @@ coverage/
 *.tsbuildinfo
 *.log
 
-# Local test configuration and notes
+# Local-only files. The canonical Jellyfin test notes live outside this
+# repository (for example, %USERPROFILE%\jellyfin-local\). This pattern is only
+# a guard if a copy is ever created here by mistake.
 jellyfin.local.*
 .env
 .env.*
