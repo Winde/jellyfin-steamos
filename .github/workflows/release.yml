@@ -158,6 +158,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Fetch FFmpeg
+        run: npm run fetch:ffmpeg -- --platform=linux
+
       - run: npm run build
 
       - name: Package
@@ -192,9 +195,47 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  windows:
+    name: Windows
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch FFmpeg
+        run: npm run fetch:ffmpeg -- --platform=win32
+
+      - run: npm run build
+
+      - name: Package
+        run: npx electron-builder --win --publish never
+
+      - name: Check the bundled sidecar
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'release/win-unpacked/resources/ffmpeg/ffmpeg.exe')) {
+            throw 'The Windows package is missing resources/ffmpeg/ffmpeg.exe.'
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+          overwrite: true
+
   publish:
     name: Publish
-    needs: [verify, linux]
+    needs: [verify, linux, windows]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:

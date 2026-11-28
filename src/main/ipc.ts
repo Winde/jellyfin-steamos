@@ -7,6 +7,7 @@ import { JellyfinClient } from './jellyfin/client'
 import { registerMockIpc } from './mock'
 import { SessionStore } from './session'
 import { SettingsStore } from './settings'
+import { sidecar } from './sidecar'
 import { currentAppImage, relaunchArgs, Updater } from './updates'
 
 /** How long the closing overlay stays up before the window goes. */
@@ -56,6 +57,7 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle('app:displayInfo', () => hdrDisplayFrom(screen.getPrimaryDisplay()))
+  ipcMain.handle('app:sidecarInfo', () => sidecar.info())
 
   if (!app.isPackaged && process.env['JELLYFIN_MOCK'] === '1') {
     registerMockIpc()

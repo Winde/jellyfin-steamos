@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+- Added the optional **FFmpeg** playback engine in Settings. It runs the bundled
+  LGPL FFmpeg as a separate local process and remuxes AC3/EAC3/DTS/TrueHD audio
+  to AAC while copying the video, so the server can use DirectPlay instead of an
+  audio transcode. Video still renders in Chromium; Web remains the default.
+- Seeks in the FFmpeg engine restart the local stream at the target position,
+  and progress, resume and duration use the item's absolute timeline.
+- The player labels local-audio playback **Direct play · local audio**, and a
+  failed sidecar stream falls back to the server/Web path.
+- Added pinned FFmpeg downloads with SHA-256 and LGPL-clean checks, plus bundled
+  licence notices.
+- Linux AppImage and Windows installer/portable release builds now include the
+  platform FFmpeg binary; the release workflow builds both.
+
 ## 0.3.0
 
 - Added MKV direct play when the runtime can play Matroska. MP4 and MKV now use

@@ -61,6 +61,17 @@ describe('device profile', () => {
     expect(fmp4?.MaxAudioChannels).toBe('2')
   })
 
+  it('advertises sidecar audio codecs only when the FFmpeg backend is on', () => {
+    const web = buildDeviceProfile({ ...DEFAULT_CAPABILITIES, mkv: true }, 20_000_000)
+    const ffmpeg = buildDeviceProfile({ ...DEFAULT_CAPABILITIES, mkv: true }, 20_000_000, false, true)
+    expect(web.DirectPlayProfiles[0].AudioCodec).not.toContain('eac3')
+    expect(ffmpeg.DirectPlayProfiles[0].AudioCodec).toContain('eac3')
+    expect(ffmpeg.DirectPlayProfiles[0].AudioCodec).toContain('truehd')
+    expect(
+      ffmpeg.DirectPlayProfiles.find((item) => item.Container === 'mkv')?.AudioCodec
+    ).toContain('dts')
+  })
+
   it('asks the server for SDR when HDR is off or unavailable', () => {
     const profile = buildDeviceProfile(
       { ...DEFAULT_CAPABILITIES, hevc: true, hevc10: true },

@@ -23,6 +23,32 @@ project's updater, under the same MIT licence.
 | hls.js | Apache-2.0 | https://github.com/video-dev/hls.js |
 | iconoir-react / iconoir | MIT | https://iconoir.com/ |
 
+## FFmpeg audio sidecar
+
+Windows and Linux releases bundle an FFmpeg executable under
+`resources/ffmpeg/`. It runs as a separate process and is not linked into this
+application. The app uses it only to remux unsupported audio (AC3, EAC3, DTS,
+TrueHD) to AAC while the video is copied; Chromium still renders the video.
+
+The binary is an unmodified **LGPL v3** build from
+[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds):
+
+- Build tag: `autobuild-2026-11-27-12-42`
+- FFmpeg version: `N-129333-g7fdb4c2341`
+- Windows: `ffmpeg-N-129333-g7fdb4c2341-win64-lgpl.zip`
+  (SHA-256 `7e877174f747a217d005f47cfad0295bc082c220af401a8e98edadc8d1f2e705`)
+- Linux: `ffmpeg-N-129333-g7fdb4c2341-linux64-lgpl.tar.xz`
+  (SHA-256 `b4e89471fe749b19164203c98a4f4481a5cc809abe1a4c714aab38ceebba451d`)
+- Source and build scripts: the tag above at
+  <https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42>
+  and <https://github.com/FFmpeg/FFmpeg>. The upstream commit is encoded in the
+  FFmpeg version string.
+- License text: [licenses/ffmpeg-lgpl-3.0.txt](licenses/ffmpeg-lgpl-3.0.txt).
+
+The pinned download and SHA-256 are in `scripts/fetch-ffmpeg.mjs`. The build is
+checked for `--enable-gpl` and `--enable-nonfree` before it is packaged. This
+project makes no changes to FFmpeg.
+
 The application icon (`build/icon.svg` / `build/icon.png`) is the **Iconoir
 "Tv" glyph**, rendered on a plain rounded background. It is not an AI-generated
 asset. The Steam library artwork in `packaging/steam-art/` is composed from that

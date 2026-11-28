@@ -54,7 +54,8 @@ const api: JellyfinApi = {
     quit: () => ipcRenderer.invoke('app:quit'),
     toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
     initialItem: () => ipcRenderer.invoke('app:initialItem'),
-    displayInfo: () => ipcRenderer.invoke('app:displayInfo')
+    displayInfo: () => ipcRenderer.invoke('app:displayInfo'),
+    sidecarInfo: () => ipcRenderer.invoke('app:sidecarInfo')
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),

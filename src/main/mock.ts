@@ -160,6 +160,7 @@ function settings(): Settings {
   return {
     maxBitrate: 120_000_000,
     autoplayNext: true,
+    playerBackend: 'web',
     preferredAudioLanguages: [],
     preferredSubtitleLanguages: [],
     homeOrder: ['continue', 'nextup', 'media', 'latest-movies', 'latest-episodes', 'favourites'],

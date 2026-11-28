@@ -397,7 +397,9 @@ export function Player({
       ? 'Transcoding'
       : session.data?.playMethod === 'DirectStream'
         ? 'Direct stream'
-        : 'Direct play'
+        : session.data?.localAudio
+          ? 'Direct play · local audio'
+          : 'Direct play'
 
   return (
     <div className="player" onPointerMove={poke}>

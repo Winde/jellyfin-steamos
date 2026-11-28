@@ -30,11 +30,13 @@ import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
 import { normalizeHiddenRows, normalizeHideWatchedRows, normalizeHomeOrder } from '@shared/settings'
+import { needsSidecarAudio, sidecarEligible } from '@shared/sidecar'
 import { filterHomeRows } from './home-rows'
 import { pickAudioTrack, pickSubtitleTrack } from './language'
 import { playMethodFor } from './playback'
 import {
   buildDeviceProfile,
+  isImageSubtitle,
   isTextSubtitle,
   msFromTicks,
   normalizeServerUrl,
@@ -43,6 +45,7 @@ import {
   subtitleUrl,
   ticks
 } from './profile'
+import { sidecar } from '../sidecar'
 import { backdropUrl, episodeLabel, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
 import type {
   AuthenticationResult,
@@ -707,7 +710,11 @@ export class JellyfinClient {
     const hdrAllowed =
       settings.hdrEnabled &&
       (hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr))
-    const profile = buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed)
+    const useSidecar =
+      settings.playerBackend === 'ffmpeg' &&
+      !options.disableSidecar &&
+      sidecar.available()
+    const profile = buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed, useSidecar)
     const body = {
       UserId: session.userId,
       StartTimeTicks: ticks(resumeAt),
@@ -758,13 +765,67 @@ export class JellyfinClient {
     const selectedAudioStream = streams.find(
       (stream) => stream.Type === 'Audio' && stream.Index === selectedAudio
     )
+    const selectedSubtitleStream = streams.find(
+      (stream) => stream.Type === 'Subtitle' && stream.Index === selectedSubtitle
+    )
+    const sidecarAudio = useSidecar && needsSidecarAudio(selectedAudioStream?.Codec, options.capabilities)
+    const sidecarCanPlay =
+      sidecarAudio &&
+      sidecarEligible({
+        audioCodec: selectedAudioStream?.Codec,
+        videoCodec: videoStream?.Codec,
+        videoRange: videoStream?.VideoRangeType,
+        hdrAllowed,
+        subtitleIsImage: isImageSubtitle(selectedSubtitleStream?.Codec),
+        capabilities: options.capabilities
+      })
 
     const direct = !options.forceTranscode && source.SupportsDirectPlay && !source.TranscodingUrl
+    const canCopyVideo = direct || source.SupportsDirectStream === true
     let mode: PlaybackData['mode'] = 'direct'
     let url: string
     let playMethod: PlaybackData['playMethod']
+    let localAudio = false
+    let timelineOffsetMs: number | undefined
 
-    if (direct) {
+    if (!options.forceTranscode && sidecarAudio && sidecarCanPlay && canCopyVideo) {
+      try {
+        const local = await sidecar.start({
+          sourceUrl: streamUrl(
+            session.serverUrl,
+            itemId,
+            mediaSourceId,
+            session.deviceId,
+            session.token
+          ),
+          audioIndex: selectedAudio ?? 0,
+          videoCodec: videoStream?.Codec,
+          channels: options.capabilities?.maxAudioChannels ?? 2,
+          playSessionId
+        })
+        mode = 'local'
+        url = local.url
+        playMethod = 'DirectPlay'
+        localAudio = true
+        timelineOffsetMs = resumeAt
+      } catch {
+        return this.playbackInfo(itemId, {
+          ...options,
+          forceTranscode: true,
+          disableSidecar: true
+        })
+      }
+    } else if (direct) {
+      if (sidecarAudio) {
+        // The profile advertised the sidecar audio codecs, but this item has
+        // a video/subtitle/HDR reason the sidecar cannot handle. Ask the
+        // server to transcode instead of handing Chromium unplayable audio.
+        return this.playbackInfo(itemId, {
+          ...options,
+          forceTranscode: true,
+          disableSidecar: true
+        })
+      }
       url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
       playMethod = 'DirectPlay'
     } else if (source.TranscodingUrl) {
@@ -837,6 +898,7 @@ export class JellyfinClient {
       resumeAt,
       mode,
       url,
+      ...(localAudio ? { localAudio: true, timelineOffsetMs } : {}),
       playSessionId,
       mediaSourceId,
       playMethod,
@@ -863,6 +925,7 @@ export class JellyfinClient {
   }
 
   async stopPlayback(report: StopReport): Promise<void> {
+    sidecar.stop(report.playSessionId)
     this.ensureQueue()
     this.progress.add({ kind: 'stop', report })
     await this.progress.flush()
