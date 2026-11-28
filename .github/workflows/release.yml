@@ -184,6 +184,20 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           test -f "release/Jellyfin-TV-${version}-x86_64.AppImage"
 
+      # The bundled mpv uses the host desktop stack at runtime, as any player
+      # does. ubuntu-latest has most of it but not VAAPI or the Vulkan loader.
+      - name: Install the runtime mpv expects
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libva2 libva-drm2 libva-x11-2 libvulkan1 \
+            libpulse0 libasound2t64 libfontconfig1 libfreetype6 \
+            libharfbuzz0b libfribidi0 libgnutls30t64 \
+            libx11-6 libxext6 libxcursor1 libxinerama1 libxi6 \
+            libxrandr2 libxss1 libxxf86vm1 libdrm2 libgbm1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libxkbcommon0 zlib1g
+
       - name: Check the AppImage carries a runnable mpv
         run: |
           set -euo pipefail
