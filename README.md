@@ -120,6 +120,9 @@ prewarm, security and current limits.
 - Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
   choose which libraries get their own rail entry, from Settings → Manage Home /
   Libraries.
+- **Settings → Library maintenance → Scan libraries** asks Jellyfin to rescan all
+  libraries and remove items whose files are gone. The server does the check;
+  the client cannot inspect its filesystem. Requires an administrator account.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
   Settings shows the Electron display, Chromium media-query, session and
   Wayland signals, and Force HDR lets a SteamOS display be tested anyway.

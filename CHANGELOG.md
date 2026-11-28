@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added **Settings → Library maintenance → Scan libraries**. It asks Jellyfin to
+  rescan all libraries; the server removes items whose files are gone. The
+  client cannot inspect the server filesystem, and a scan requires an
+  administrator account. Live updates or **Refresh content** apply the result.
+
 ## 0.5.0
 
 - Added an experimental native playback engine. Electron negotiates DirectPlay

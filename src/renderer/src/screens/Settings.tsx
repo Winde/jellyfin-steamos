@@ -29,6 +29,9 @@ export function SettingsScreen({
   const native = useAsync(() => window.jellyfin.native.status(), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [scanMessage, setScanMessage] = useState<string | null>(null)
+  const [scanError, setScanError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<string | null>(null)
   const focusedOnce = useRef(false)
@@ -105,6 +108,21 @@ export function SettingsScreen({
     void update({
       railLibraries: next.length === libraryList.length ? null : next
     })
+  }
+
+  const scanLibraries = async (): Promise<void> => {
+    setScanning(true)
+    setScanError(null)
+    setScanMessage(null)
+    try {
+      const result = await window.jellyfin.library.scan()
+      if (result.started) setScanMessage(result.message)
+      else setScanError(result.message)
+    } catch (reason) {
+      setScanError(errorMessage(reason, 'Could not start the library scan.'))
+    } finally {
+      setScanning(false)
+    }
   }
 
   const moveAudio = (index: number, delta: number): void => {
@@ -606,6 +624,30 @@ export function SettingsScreen({
             {!libraryList.length ? (
               <p className="settings__hint">No libraries are visible to this account.</p>
             ) : null}
+          </section>
+
+          <section className="settings__section">
+            <h2 className="settings__title">Library maintenance</h2>
+            <p className="settings__hint">
+              Ask Jellyfin to rescan all libraries. The server removes items whose files are gone
+              when the scan finishes. This needs a Jellyfin administrator account; the client cannot
+              inspect the server&apos;s filesystem itself.
+            </p>
+            <div className="button-row" data-focus-row>
+              <button
+                type="button"
+                className="tab"
+                data-focus
+                tabIndex={-1}
+                disabled={!current || scanning}
+                aria-busy={scanning}
+                onClick={() => void scanLibraries()}
+              >
+                {scanning ? 'Starting scan…' : 'Scan libraries'}
+              </button>
+            </div>
+            {scanMessage ? <p className="settings__hint">{scanMessage}</p> : null}
+            {scanError ? <ErrorNote>{scanError}</ErrorNote> : null}
           </section>
 
           <section className="settings__section">

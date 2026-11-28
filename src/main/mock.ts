@@ -207,6 +207,10 @@ export function registerMockIpc(): void {
       collections: []
     }
   })
+  ipcMain.handle('library:scan', () => ({
+    started: true,
+    message: 'Demo mode: a real Jellyfin server scan is not available.'
+  }))
 
   ipcMain.handle('favourites:toggle', (_event, _id: string, on: boolean) => on)
   ipcMain.handle('watch:mark', (_event, _id: string, watched: boolean) => watched)

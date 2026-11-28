@@ -53,6 +53,11 @@ export interface BrowsePage {
   start: number
 }
 
+export interface LibraryScanResult {
+  started: boolean
+  message: string
+}
+
 export interface SeasonBlock {
   id: string
   title: string
@@ -355,6 +360,10 @@ export interface JellyfinApi {
     item(id: string): Promise<ItemDetail | null>
     cachedItem(id: string): Promise<ItemDetail | null>
     search(query: string): Promise<SearchData>
+  }
+  library: {
+    /** Ask Jellyfin to scan all libraries (administrator only). */
+    scan(): Promise<LibraryScanResult>
   }
   favourites: {
     toggle(itemId: string, on: boolean): Promise<boolean>

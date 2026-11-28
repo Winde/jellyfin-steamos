@@ -10,6 +10,7 @@ import type {
   DiscoveredServer,
   HomeData,
   ItemDetail,
+  LibraryScanResult,
   LibraryView,
   NextEpisode,
   PlaybackData,
@@ -372,6 +373,29 @@ export class JellyfinClient {
     const session = this.options.session.read()
     if (!session) return null
     return this.options.homeStore.read(`${session.serverId}:${session.userId}`)
+  }
+
+  async scanLibraries(): Promise<LibraryScanResult> {
+    const session = this.requireSession()
+    try {
+      await this.request<void>(session.serverUrl, '/Library/Refresh', {
+        method: 'POST',
+        token: session.token
+      })
+      return {
+        started: true,
+        message:
+          'Library scan started. Jellyfin removes items whose files are gone when the scan finishes.'
+      }
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        return {
+          started: false,
+          message: 'A Jellyfin administrator account is required to scan libraries.'
+        }
+      }
+      throw error
+    }
   }
 
   async browse(): Promise<BrowseData> {
