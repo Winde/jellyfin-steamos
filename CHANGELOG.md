@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- The native player now says why mpv failed instead of only "mpv disconnected":
+  the fallback notice carries mpv's own last error line, and a crash reports its
+  signal. mpv's stderr, previously discarded, is kept in memory for that notice
+  (URLs scrubbed) and is never written to disk.
+
 ## 0.6.0
 
 - Added **Settings → Library maintenance → Scan libraries**. It asks Jellyfin to
