@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2
+
+- The native failure notice now shows the error nearest mpv's death instead of
+  the first line it printed, waits for the exit event so a crash reports its
+  signal, and ignores Steam's harmless "gameoverlayrenderer.so from LD_PRELOAD"
+  warning.
+- mpv is spawned with `LD_PRELOAD` removed, so Steam's overlay shim no longer
+  loads into the player.
+
 ## 0.6.1
 
 - The native player now says why mpv failed instead of only "mpv disconnected":
