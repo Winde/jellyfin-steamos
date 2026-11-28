@@ -32,6 +32,21 @@ describe('device profile', () => {
     expect(profile.DirectPlayProfiles[0].VideoCodec).toBe('h264,vp9')
     expect(profile.DirectPlayProfiles[0].AudioCodec).not.toContain('ac3')
   })
+
+  it('asks the server for SDR when HDR is off or unavailable', () => {
+    const profile = buildDeviceProfile(undefined, 20_000_000, false)
+    expect(profile.CodecProfiles?.[0].Conditions).toContainEqual({
+      Condition: 'EqualsAny',
+      Property: 'VideoRangeType',
+      Value: 'SDR',
+      IsRequired: true
+    })
+  })
+
+  it('allows HDR ranges when the display and setting enable them', () => {
+    const profile = buildDeviceProfile(undefined, 20_000_000, true)
+    expect(profile.CodecProfiles).toBeUndefined()
+  })
 })
 
 describe('server helpers', () => {

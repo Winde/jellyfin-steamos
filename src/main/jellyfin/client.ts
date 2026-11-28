@@ -1,4 +1,4 @@
-import { net } from 'electron'
+import { net, screen } from 'electron'
 import type {
   AudioTrack,
   AuthStatus,
@@ -25,10 +25,13 @@ import type {
   SubtitleTrack
 } from '@shared/types'
 import { HomeStore, PageStore } from '../cache'
+import { hdrDisplayFrom } from '../display'
 import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
-import { normalizeHiddenRows, normalizeHomeOrder } from '@shared/settings'
+import { normalizeHiddenRows, normalizeHideWatchedRows, normalizeHomeOrder } from '@shared/settings'
+import { filterHomeRows } from './home-rows'
+import { pickAudioTrack, pickSubtitleTrack } from './language'
 import {
   buildDeviceProfile,
   isTextSubtitle,
@@ -50,7 +53,7 @@ import type {
   SessionUser
 } from './types'
 
-const VERSION = '0.1.1'
+const VERSION = '0.1.2'
 const CARD_FIELDS = 'ProductionYear,SeriesId,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
 const DETAIL_FIELDS =
   'Overview,Genres,ProductionYear,People,ProviderIds,Taglines,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
@@ -354,8 +357,11 @@ export class JellyfinClient {
     if (favourites.length) rows.push({ id: 'favourites', title: 'Favourites', shape: 'poster', items: favourites })
 
     const settings = this.options.settings.get()
-    const hidden = new Set(normalizeHiddenRows(settings.hiddenHomeRows))
-    const visible = rows.filter((row) => !hidden.has(row.id))
+    const visible = filterHomeRows(
+      rows,
+      normalizeHiddenRows(settings.hiddenHomeRows),
+      normalizeHideWatchedRows(settings.hideWatchedRows)
+    )
     const order = normalizeHomeOrder(settings.homeOrder)
     const rank = new Map(order.map((id, index) => [id, index]))
     visible.sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999))
@@ -685,13 +691,25 @@ export class JellyfinClient {
     const settings = this.options.settings.get()
     const maxBitrate = options.maxBitrate ?? settings.maxBitrate
     const resumeAt = options.startAtMs ?? msFromTicks(item.UserData?.PlaybackPositionTicks)
-    const profile = buildDeviceProfile(options.capabilities, maxBitrate)
+    const itemStreams = item.MediaStreams ?? []
+    const requestedAudio =
+      typeof options.audioStreamIndex === 'number'
+        ? options.audioStreamIndex
+        : pickAudioTrack(itemStreams, settings.preferredAudioLanguages)?.Index ?? undefined
+    const requestedSubtitle =
+      options.subtitleStreamIndex !== undefined
+        ? options.subtitleStreamIndex
+        : pickSubtitleTrack(itemStreams, settings.preferredSubtitleLanguages)
+    const hdrAllowed =
+      settings.hdrEnabled &&
+      (hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr))
+    const profile = buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed)
     const body = {
       UserId: session.userId,
       StartTimeTicks: ticks(resumeAt),
       MaxStreamingBitrate: maxBitrate,
-      AudioStreamIndex: options.audioStreamIndex ?? undefined,
-      SubtitleStreamIndex: options.subtitleStreamIndex ?? undefined,
+      AudioStreamIndex: requestedAudio,
+      SubtitleStreamIndex: requestedSubtitle === null ? -1 : requestedSubtitle,
       DeviceProfile: profile,
       EnableDirectPlay: !options.forceTranscode,
       EnableDirectStream: !options.forceTranscode,
@@ -729,12 +747,28 @@ export class JellyfinClient {
     }
 
     const streams = source.MediaStreams ?? item.MediaStreams ?? []
-    const defaultAudio = source.DefaultAudioStreamIndex ?? streams.find((stream) => stream.Type === 'Audio')?.Index ?? null
+    const defaultAudio =
+      source.DefaultAudioStreamIndex != null && source.DefaultAudioStreamIndex >= 0
+        ? source.DefaultAudioStreamIndex
+        : streams.find((stream) => stream.Type === 'Audio')?.Index ?? null
+    // No configured preference means "use the server's declared default", not
+    // "turn on the first subtitle track on the item".
     const defaultSubtitle =
-      source.DefaultSubtitleStreamIndex ?? streams.find((stream) => stream.Type === 'Subtitle')?.Index ?? null
-    const selectedAudio = options.audioStreamIndex ?? defaultAudio
+      source.DefaultSubtitleStreamIndex != null && source.DefaultSubtitleStreamIndex >= 0
+        ? source.DefaultSubtitleStreamIndex
+        : streams.find((stream) => stream.Type === 'Subtitle' && stream.IsDefault)?.Index ?? null
+    const preferredAudioTrack = pickAudioTrack(streams, settings.preferredAudioLanguages)
+    const selectedAudio =
+      typeof options.audioStreamIndex === 'number'
+        ? options.audioStreamIndex
+        : preferredAudioTrack?.Index ?? defaultAudio
+    const preferredSubtitle = pickSubtitleTrack(streams, settings.preferredSubtitleLanguages)
     const selectedSubtitle =
-      options.subtitleStreamIndex === undefined ? defaultSubtitle : options.subtitleStreamIndex
+      options.subtitleStreamIndex !== undefined
+        ? options.subtitleStreamIndex
+        : preferredSubtitle === undefined
+          ? defaultSubtitle
+          : preferredSubtitle?.Index ?? null
 
     const audioTracks: AudioTrack[] = streams
       .filter((stream) => stream.Type === 'Audio')
@@ -831,7 +865,9 @@ export class JellyfinClient {
 
   setSettings(next: Partial<Settings>): Settings {
     const saved = this.options.settings.set(next)
-    if (next.homeOrder || next.hiddenHomeRows) this.options.homeStore.clear()
+    if (next.homeOrder || next.hiddenHomeRows || next.hideWatchedRows) {
+      this.options.homeStore.clear()
+    }
     return saved
   }
 

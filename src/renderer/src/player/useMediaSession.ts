@@ -5,7 +5,7 @@ import { errorMessage } from '../lib/errors'
 
 export interface SessionOptions {
   audioStreamIndex: number | null
-  subtitleStreamIndex: number | null
+  subtitleStreamIndex: number | null | undefined
   maxBitrate: number | null
   forceTranscode: boolean
 }
@@ -105,6 +105,14 @@ export function useMediaSession({
     if (isNewItem) currentRef.current = 0
     currentRef.current = start
     lastReportRef.current = start
+    // A new item without an explicit start lets the main process resolve the
+    // account's saved position. Changing audio, subtitles or quality reopens
+    // the stream, and that must stay at the position already playing.
+    const requestStartMs = isNewItem
+      ? explicitStart != null
+        ? Math.round(explicitStart * 1000)
+        : undefined
+      : Math.round(start * 1000)
 
     const onLoaded = (): void => {
       if (cancelled) return
@@ -163,7 +171,7 @@ export function useMediaSession({
     void (async () => {
       try {
         const playback = await window.jellyfin.playback.open(itemId, {
-          ...(explicitStart != null ? { startAtMs: Math.round(explicitStart * 1000) } : {}),
+          ...(requestStartMs != null ? { startAtMs: requestStartMs } : {}),
           audioStreamIndex: options.audioStreamIndex,
           subtitleStreamIndex: options.subtitleStreamIndex,
           maxBitrate: options.maxBitrate ?? undefined,

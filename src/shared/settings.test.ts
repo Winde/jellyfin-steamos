@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_HOME_ORDER, normalizeHiddenRows, normalizeHomeOrder } from './settings'
+import {
+  BITRATE_OPTIONS,
+  DEFAULT_HOME_ORDER,
+  UNLIMITED_BITRATE,
+  normalizeHiddenRows,
+  normalizeHideWatchedRows,
+  normalizeHomeOrder,
+  normalizeLanguagePreferences,
+  normalizeSubtitlePreferences
+} from './settings'
 
 describe('home row order', () => {
   it('default order includes the recently added episodes shelf', () => {
@@ -29,5 +38,57 @@ describe('home row order', () => {
   it('keeps only known, unique hidden ids', () => {
     expect(normalizeHiddenRows(['continue', 'bogus', 'continue'])).toEqual(['continue'])
     expect(normalizeHiddenRows(null)).toEqual([])
+  })
+
+  it('keeps watched filters to known shelves', () => {
+    expect(normalizeHideWatchedRows(['favourites', 'bogus', 'favourites'])).toEqual(['favourites'])
+    expect(normalizeHideWatchedRows(null)).toEqual([])
+  })
+})
+
+describe('quality options', () => {
+  it('offers 120 Mbps and a no-limit value', () => {
+    expect(BITRATE_OPTIONS.map((option) => option.label)).toContain('120 Mbps')
+    expect(BITRATE_OPTIONS.at(-1)).toEqual({ value: UNLIMITED_BITRATE, label: 'No limit' })
+  })
+})
+
+describe('language preferences', () => {
+  it('normalizes, deduplicates and preserves precedence', () => {
+    expect(normalizeLanguagePreferences(['Spanish', 'eng', 'es', 'bogus', 'fr'])).toEqual([
+      'es',
+      'en',
+      'fr'
+    ])
+  })
+
+  it('migrates the old single audio language', () => {
+    expect(normalizeLanguagePreferences(undefined, 'spa')).toEqual(['es'])
+    expect(normalizeLanguagePreferences(null, 'English')).toEqual(['en'])
+  })
+
+  it('keeps the per-language subtitle default flag', () => {
+    expect(
+      normalizeSubtitlePreferences([
+        { language: 'spa', show: false },
+        { language: 'eng', show: true }
+      ])
+    ).toEqual([
+      { language: 'es', show: false },
+      { language: 'en', show: true }
+    ])
+  })
+
+  it('treats a plain subtitle code as enabled and deduplicates later entries', () => {
+    expect(normalizeSubtitlePreferences(['spa', 'es', 'eng'])).toEqual([
+      { language: 'es', show: true },
+      { language: 'en', show: true }
+    ])
+  })
+
+  it('migrates the old single subtitle language', () => {
+    expect(normalizeSubtitlePreferences(undefined, 'spa')).toEqual([
+      { language: 'es', show: true }
+    ])
   })
 })

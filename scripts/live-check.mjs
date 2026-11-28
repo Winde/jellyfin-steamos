@@ -5,10 +5,15 @@
 // or
 //   JELLYFIN_URL=... JELLYFIN_TOKEN=... npm run test:live
 
+import { readFileSync } from 'node:fs'
+
 const base = (process.env.JELLYFIN_URL ?? '').replace(/\/+$/, '')
 const username = process.env.JELLYFIN_USERNAME
 const password = process.env.JELLYFIN_PASSWORD
 let token = process.env.JELLYFIN_TOKEN ?? ''
+const version = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+).version
 
 if (!base) {
   console.error('Set JELLYFIN_URL to the server address.')
@@ -19,7 +24,7 @@ const client = {
   Client: 'Jellyfin TV live check',
   Device: 'Planner',
   DeviceId: 'jellyfin-tv-live-check',
-  Version: '0.1.1'
+  Version: version
 }
 
 function authHeader(withToken = Boolean(token)) {

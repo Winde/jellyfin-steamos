@@ -166,6 +166,17 @@ export interface PlaybackCapabilities {
   vp9: boolean
   ac3: boolean
   eac3: boolean
+  /** The renderer's dynamic-range media query reports HDR. */
+  hdr?: boolean
+}
+
+/** The primary display's HDR-related signals. */
+export interface DisplayInfo {
+  hdr: boolean
+  colorDepth: number
+  depthPerComponent: number
+  colorSpace: string
+  summary: string
 }
 
 export interface PlaybackOptions {
@@ -243,17 +254,30 @@ export interface ReleaseNote {
   notes: string
 }
 
+export interface SubtitleLanguagePreference {
+  /** Normalized ISO code, e.g. `es` or `pt-br`. */
+  language: string
+  /** Turn this language on automatically when the item has it. */
+  show: boolean
+}
+
 export interface Settings {
   maxBitrate: number
   autoplayNext: boolean
-  preferredAudioLanguage: string | null
-  preferredSubtitleLanguage: string | null
+  /** Ordered audio language codes; the first matching track wins. */
+  preferredAudioLanguages: string[]
+  /** Ordered subtitle languages, each with its own auto-enable flag. */
+  preferredSubtitleLanguages: SubtitleLanguagePreference[]
   /** Home shelf ids in display order. Unknown ids are ignored, new shelves append. */
   homeOrder: string[]
   /** Home shelf ids that are hidden. They stay in homeOrder so they can return. */
   hiddenHomeRows: string[]
+  /** Home shelf ids that hide cards already marked watched. */
+  hideWatchedRows: string[]
   /** Library ids shown in the rail, or null for every supported library. */
   railLibraries: string[] | null
+  /** Allow HDR direct play when the display and codecs support it. */
+  hdrEnabled: boolean
 }
 
 export interface JellyfinApi {
@@ -300,6 +324,8 @@ export interface JellyfinApi {
     quit(): void
     toggleFullscreen(): void
     initialItem(): Promise<string | null>
+    /** The primary display's HDR signals and a short summary. */
+    displayInfo(): Promise<DisplayInfo>
   }
   settings: {
     get(): Promise<Settings>

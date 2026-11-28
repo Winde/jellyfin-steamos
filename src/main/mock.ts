@@ -160,11 +160,13 @@ function settings(): Settings {
   return {
     maxBitrate: 20_000_000,
     autoplayNext: true,
-    preferredAudioLanguage: null,
-    preferredSubtitleLanguage: null,
+    preferredAudioLanguages: [],
+    preferredSubtitleLanguages: [],
     homeOrder: ['continue', 'nextup', 'media', 'latest-movies', 'latest-episodes', 'favourites'],
     hiddenHomeRows: [],
-    railLibraries: null
+    hideWatchedRows: [],
+    railLibraries: null,
+    hdrEnabled: true
   }
 }
 

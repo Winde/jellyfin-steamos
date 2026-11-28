@@ -298,7 +298,7 @@ Search
 │                        video                                 │
 │                                                              │
 │ 01:12:20 ━━━━━━━━━━━●────────────────────── 00:48:10        │
-│           [←]      [Pause]      [CC] [Audio] [1080p] [1x] [⛶]│
+│           [←]      [Pause]      [CC] [Audio] [1080p] [1x]     │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -315,14 +315,16 @@ Search
 - Menus are popovers anchored above the pressed control, clamped inside the
   window. Up/left and down/right move; A chooses; B closes.
 - Subtitle menu starts with `Off`; audio menu lists the server's tracks by
-  language/title; quality lists `Auto` plus height/bitrate steps; speed
+  language/title; quality lists `Auto`, 4–120 Mbps and `No limit`; speed
   0.75/1/1.25/1.5/2×.
 - Startup shows a spinner with the title after 300 ms. A failed open shows the
   error and `Try again` (A) plus Back.
 - Up Next card: bottom-right, artwork, title, `Playing in 15…`, progress bar.
   A plays now, B keeps watching. `ended` autoplays when not dismissed.
-- v2: `Skip Intro` button bottom-right during an intro segment, A skips; playback
-  info (`Direct Play` / `Transcoding 1080p · 8 Mbps`) in the quality menu.
+- v2: `Skip Intro` button bottom-right during an intro segment, A skips.
+- The quality menu shows the current stream method (`Direct play` / `Direct
+  stream` / `Transcoding`) separately from `Auto`; `Auto` uses the maximum
+  bitrate from Settings, not a forced transcode.
 
 ## 9. Onboarding and settings
 
@@ -360,15 +362,22 @@ Search
 A normal screen in the stack with a vertical list of rows (not a modal):
 
 - **Playback**
-  - Maximum bitrate: Auto / 8 / 12 / 20 / 40 / 80 Mbps.
+  - Maximum bitrate: 4 / 8 / 12 / 20 / 40 / 80 / 120 Mbps or No limit.
   - Autoplay next episode: on/off.
-  - Preferred audio language.
-  - Preferred subtitle language: Off / Auto / language.
+  - Preferred audio languages: an ordered list; the first matching track wins.
+  - Preferred subtitle languages: an ordered list, each language with its own
+    On/Off default. Only On languages turn subtitles on automatically. With no
+    languages configured the server's default is used; if preferences exist but
+    none match, subtitles stay off.
+  - HDR: the detected display support and its colour depth/gamut are shown. The
+    HDR playback toggle is available only when the display reports HDR; when
+    off (or unsupported), HDR sources are converted to SDR.
   - Skip intro automatically: off by default.
 - **Home**
   - A Manage Home screen lists every shelf: Continue watching, Next up, My
     media, Recently added movies, Recently added episodes and Favourites.
-  - Move shelves up or down, hide them, show them again later, or reset Home.
+  - Move shelves up or down, hide them, show them again later, hide watched
+    cards per shelf, or reset Home.
   - Hidden shelves stay in the manager, not on Home, so Home is not cluttered
     with a show/hide control.
 - **Libraries in the rail**
@@ -379,11 +388,9 @@ A normal screen in the stack with a vertical list of rows (not a modal):
   - Current user and server.
   - Switch user.
   - Sign out.
-- **About**
-  - App version, server version, device id, licenses.
 
-Settings are stored in `preferences.json` in main, per app (not per account),
-except language preferences which are per user.
+Settings are stored in `settings.json` in main, per app install (not per
+account).
 
 ## 10. Focus rules
 

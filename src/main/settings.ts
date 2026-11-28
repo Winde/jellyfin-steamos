@@ -2,16 +2,30 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Settings } from '@shared/types'
-import { DEFAULT_HOME_ORDER, normalizeHiddenRows, normalizeHomeOrder } from '@shared/settings'
+import {
+  DEFAULT_HOME_ORDER,
+  normalizeHiddenRows,
+  normalizeHideWatchedRows,
+  normalizeHomeOrder,
+  normalizeLanguagePreferences,
+  normalizeSubtitlePreferences
+} from '@shared/settings'
+
+type StoredSettings = Partial<Settings> & {
+  preferredAudioLanguage?: unknown
+  preferredSubtitleLanguage?: unknown
+}
 
 const DEFAULTS: Settings = {
   maxBitrate: 20_000_000,
   autoplayNext: true,
-  preferredAudioLanguage: null,
-  preferredSubtitleLanguage: null,
+  preferredAudioLanguages: [],
+  preferredSubtitleLanguages: [],
   homeOrder: [...DEFAULT_HOME_ORDER],
   hiddenHomeRows: [],
-  railLibraries: null
+  hideWatchedRows: [],
+  railLibraries: null,
+  hdrEnabled: true
 }
 
 export class SettingsStore {
@@ -26,7 +40,7 @@ export class SettingsStore {
   get(): Settings {
     if (this.cached) return this.cached
     try {
-      const raw = JSON.parse(readFileSync(this.path(), 'utf8')) as Partial<Settings>
+      const raw = JSON.parse(readFileSync(this.path(), 'utf8')) as StoredSettings
       this.cached = {
         maxBitrate:
           typeof raw.maxBitrate === 'number' && raw.maxBitrate > 0
@@ -34,19 +48,23 @@ export class SettingsStore {
             : DEFAULTS.maxBitrate,
         autoplayNext:
           typeof raw.autoplayNext === 'boolean' ? raw.autoplayNext : DEFAULTS.autoplayNext,
-        preferredAudioLanguage:
-          typeof raw.preferredAudioLanguage === 'string' ? raw.preferredAudioLanguage : null,
-        preferredSubtitleLanguage:
-          typeof raw.preferredSubtitleLanguage === 'string'
-            ? raw.preferredSubtitleLanguage
-            : null,
+        preferredAudioLanguages: normalizeLanguagePreferences(
+          raw.preferredAudioLanguages,
+          raw.preferredAudioLanguage
+        ),
+        preferredSubtitleLanguages: normalizeSubtitlePreferences(
+          raw.preferredSubtitleLanguages,
+          raw.preferredSubtitleLanguage
+        ),
         homeOrder: normalizeHomeOrder(raw.homeOrder),
         hiddenHomeRows: normalizeHiddenRows(raw.hiddenHomeRows),
+        hideWatchedRows: normalizeHideWatchedRows(raw.hideWatchedRows),
         railLibraries: Array.isArray(raw.railLibraries)
           ? raw.railLibraries.filter((id): id is string => typeof id === 'string')
           : raw.railLibraries === null
             ? null
-            : null
+            : null,
+        hdrEnabled: typeof raw.hdrEnabled === 'boolean' ? raw.hdrEnabled : DEFAULTS.hdrEnabled
       }
     } catch {
       this.cached = { ...DEFAULTS, homeOrder: [...DEFAULT_HOME_ORDER] }
@@ -58,6 +76,11 @@ export class SettingsStore {
     const merged: Settings = { ...this.get(), ...next }
     merged.homeOrder = normalizeHomeOrder(merged.homeOrder)
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
+    merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
+    merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)
+    merged.preferredSubtitleLanguages = normalizeSubtitlePreferences(
+      merged.preferredSubtitleLanguages
+    )
     if (merged.railLibraries !== null) {
       merged.railLibraries = Array.isArray(merged.railLibraries)
         ? merged.railLibraries.filter((id) => typeof id === 'string')

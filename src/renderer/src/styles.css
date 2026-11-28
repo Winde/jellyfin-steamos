@@ -1156,6 +1156,11 @@ button {
   text-transform: uppercase;
 }
 
+.settings-row__state.is-on {
+  border-color: rgba(0, 164, 220, 0.6);
+  color: var(--accent);
+}
+
 .settings-row__actions {
   display: flex;
   gap: 6px;

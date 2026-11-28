@@ -22,6 +22,16 @@ export interface DeviceProfile {
     BreakOnNonKeyFrames: boolean
   }[]
   SubtitleProfiles: { Format: string; Method: 'External' | 'Encode' | 'Embed' }[]
+  CodecProfiles?: {
+    Type: 'Video'
+    Codec: string
+    Conditions: {
+      Condition: 'EqualsAny'
+      Property: 'VideoRangeType'
+      Value: string
+      IsRequired: boolean
+    }[]
+  }[]
 }
 
 export const DEFAULT_CAPABILITIES: PlaybackCapabilities = {
@@ -48,7 +58,8 @@ const IMAGE_SUBTITLE_CODECS = new Set(['pgssub', 'pgs', 'dvdsub', 'vobsub', 'dvb
 
 export function buildDeviceProfile(
   capabilities: PlaybackCapabilities = DEFAULT_CAPABILITIES,
-  maxBitrate = 20_000_000
+  maxBitrate = 20_000_000,
+  hdrAllowed = false
 ): DeviceProfile {
   const video = ['h264', capabilities.hevc && 'hevc', capabilities.av1 && 'av1', capabilities.vp9 && 'vp9']
     .filter(Boolean)
@@ -57,7 +68,7 @@ export function buildDeviceProfile(
     .filter(Boolean)
     .join(',')
 
-  return {
+  const profile: DeviceProfile = {
     Name: 'Jellyfin TV (Chromium)',
     MaxStreamingBitrate: maxBitrate,
     MaxStaticBitrate: Math.max(maxBitrate * 2, 40_000_000),
@@ -96,6 +107,26 @@ export function buildDeviceProfile(
       { Format: 'dvbsub', Method: 'Encode' }
     ]
   }
+
+  // Without an HDR-capable display (or with HDR turned off), advertise SDR
+  // only. Jellyfin then converts HDR10/HLG sources instead of sending a stream
+  // the display would wash out.
+  if (!hdrAllowed) {
+    profile.CodecProfiles = video.split(',').map((codec) => ({
+      Type: 'Video',
+      Codec: codec,
+      Conditions: [
+        {
+          Condition: 'EqualsAny',
+          Property: 'VideoRangeType',
+          Value: 'SDR',
+          IsRequired: true
+        }
+      ]
+    }))
+  }
+
+  return profile
 }
 
 export function ticks(ms: number): number {

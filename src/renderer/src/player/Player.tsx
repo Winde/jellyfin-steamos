@@ -9,6 +9,7 @@ import {
   Play
 } from 'iconoir-react'
 import type { NextEpisode } from '@shared/types'
+import { BITRATE_OPTIONS, UNLIMITED_BITRATE } from '@shared/settings'
 import type { Action } from '../input/useInput'
 import { ErrorNote, Spinner } from '../components/ui'
 import { formatTime } from '../lib/format'
@@ -36,12 +37,7 @@ const SEEK_JUMP = 60
 const UPNEXT_WINDOW = 15
 const QUALITIES = [
   { bitrate: null, label: 'Auto' },
-  { bitrate: 4_000_000, label: '4 Mbps' },
-  { bitrate: 8_000_000, label: '8 Mbps' },
-  { bitrate: 12_000_000, label: '12 Mbps' },
-  { bitrate: 20_000_000, label: '20 Mbps' },
-  { bitrate: 40_000_000, label: '40 Mbps' },
-  { bitrate: 80_000_000, label: '80 Mbps' }
+  ...BITRATE_OPTIONS.map((option) => ({ bitrate: option.value, label: option.label }))
 ]
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
 
@@ -55,7 +51,7 @@ export function Player({
 }: PlayerProps): React.JSX.Element {
   const [options, setOptions] = useState<SessionOptions>({
     audioStreamIndex: null,
-    subtitleStreamIndex: null,
+    subtitleStreamIndex: undefined,
     maxBitrate: null,
     forceTranscode: false
   })
@@ -115,7 +111,7 @@ export function Player({
     setDismissed(false)
     setOptions({
       audioStreamIndex: null,
-      subtitleStreamIndex: null,
+      subtitleStreamIndex: undefined,
       maxBitrate: null,
       forceTranscode: false
     })
@@ -188,18 +184,25 @@ export function Player({
     poke()
   }
 
+  // `undefined` means "no explicit choice": the main process applies the
+  // configured language preference or the server's default. `null` is Off.
+  const activeSubtitle =
+    options.subtitleStreamIndex === undefined
+      ? session.data?.subtitleStreamIndex ?? null
+      : options.subtitleStreamIndex
+
   const optionsFor = (target: Panel): { key: string; label: string; selected: boolean; run: () => void }[] => {
     if (target === 'subtitles') {
       const off = {
         key: 'off',
         label: 'Off',
-        selected: options.subtitleStreamIndex == null,
+        selected: activeSubtitle == null,
         run: () => chooseSubtitle(null)
       }
       const tracks = (session.data?.subtitleTracks ?? []).map((track) => ({
         key: `s-${track.index}`,
         label: `${track.label}${track.isText ? '' : ' (burned in)'}`,
-        selected: options.subtitleStreamIndex === track.index,
+        selected: activeSubtitle === track.index,
         run: () => chooseSubtitle(track.index)
       }))
       return [off, ...tracks]
@@ -215,10 +218,7 @@ export function Player({
     if (target === 'quality') {
       return QUALITIES.map((quality) => ({
         key: `q-${quality.bitrate ?? 'auto'}`,
-        label:
-          quality.bitrate == null
-            ? `${quality.label}${session.data?.playMethod === 'Transcode' ? ' · transcoding' : ''}`
-            : quality.label,
+        label: quality.label,
         selected: options.maxBitrate === quality.bitrate,
         run: () => chooseQuality(quality.bitrate)
       }))
@@ -380,13 +380,19 @@ export function Player({
   const percent = duration ? Math.min(100, (current / duration) * 100) : 0
   const scrubPercent = duration ? Math.min(100, Math.max(0, (scrubAt / duration) * 100)) : 0
   const focused = (id: BarId): string => (focusBar && barFocus === id ? ' is-focused' : '')
-  const captionsOn = options.subtitleStreamIndex != null
+  const captionsOn = activeSubtitle != null
   const qualityLabel =
     options.maxBitrate == null
-      ? session.data?.playMethod === 'DirectPlay'
-        ? 'Direct'
-        : 'Auto'
-      : `${options.maxBitrate / 1_000_000} Mbps`
+      ? 'Auto'
+      : options.maxBitrate >= UNLIMITED_BITRATE
+        ? 'No limit'
+        : `${options.maxBitrate / 1_000_000} Mbps`
+  const streamLabel =
+    session.data?.playMethod === 'Transcode'
+      ? 'Transcoding'
+      : session.data?.playMethod === 'DirectStream'
+        ? 'Direct stream'
+        : 'Direct play'
 
   return (
     <div className="player" onPointerMove={poke}>
@@ -424,6 +430,11 @@ export function Player({
         <div className="player__bottom">
           {panel ? (
             <div className="player__panel" role="menu">
+              {panel === 'quality' ? (
+                <p className="player__panel-note">
+                  Current stream: {streamLabel}. Auto uses the maximum bitrate from Settings.
+                </p>
+              ) : null}
               {optionsList.map((option, index) => (
                 <button
                   key={option.key}

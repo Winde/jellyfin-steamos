@@ -1,19 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { LibraryView, SessionInfo, Settings } from '@shared/types'
+import {
+  BITRATE_OPTIONS,
+  COMMON_LANGUAGES,
+  languageLabel
+} from '@shared/settings'
 import { useAsync } from '../lib/useAsync'
-import { focusFirst } from '../nav/focus'
+import { detectHdr } from '../lib/hdr'
+import { focusFirst, setFocused } from '../nav/focus'
 import { ScreenScroll } from '../components/ScreenScroll'
 import { ErrorNote } from '../components/ui'
 import { errorMessage } from '../lib/errors'
-
-const BITRATES = [
-  { value: 4_000_000, label: '4 Mbps' },
-  { value: 8_000_000, label: '8 Mbps' },
-  { value: 12_000_000, label: '12 Mbps' },
-  { value: 20_000_000, label: '20 Mbps' },
-  { value: 40_000_000, label: '40 Mbps' },
-  { value: 80_000_000, label: '80 Mbps' }
-]
 
 export function SettingsScreen({
   session,
@@ -28,24 +25,46 @@ export function SettingsScreen({
 }): React.JSX.Element {
   const { data, error } = useAsync(() => window.jellyfin.settings.get(), [])
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
+  const display = useAsync(() => window.jellyfin.app.displayInfo(), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [version, setVersion] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    void window.jellyfin.app.version().then(setVersion).catch(() => {})
-  }, [])
+  const pendingFocus = useRef<string | null>(null)
+  const localHdr = detectHdr()
+  const hdr = display.data ?? {
+    hdr: localHdr.supported,
+    colorDepth: localHdr.colorDepth,
+    depthPerComponent: 0,
+    colorSpace: '',
+    summary: localHdr.summary
+  }
+  const hdrSupported = hdr.hdr || localHdr.supported
 
   const current = settings ?? data
   const libraryList = libraries.data?.libraries ?? []
   const railVisible = current?.railLibraries ?? libraryList.map((library) => library.id)
+  const audioLanguages = current?.preferredAudioLanguages ?? []
+  const subtitleLanguages = current?.preferredSubtitleLanguages ?? []
+  const addableAudio = COMMON_LANGUAGES.filter(
+    (language) => !audioLanguages.includes(language.code)
+  )
+  const addableSubtitles = COMMON_LANGUAGES.filter(
+    (language) => !subtitleLanguages.some((preference) => preference.language === language.code)
+  )
 
   useLayoutEffect(() => {
-    if (!current || !root.current) return
+    if (!current || !root.current || pendingFocus.current) return
     if (root.current.querySelector('.is-focused')) return
     focusFirst('.tab:not(:disabled), [data-focus]:not(:disabled)', root.current)
   }, [current])
+
+  useLayoutEffect(() => {
+    const id = pendingFocus.current
+    if (!id || !root.current) return
+    pendingFocus.current = null
+    const target = root.current.querySelector<HTMLElement>(`[data-focus-id="${id}"]`)
+    if (target) setFocused(target)
+  }, [settings])
 
   const update = async (next: Partial<Settings>): Promise<void> => {
     if (!current) return
@@ -70,11 +89,69 @@ export function SettingsScreen({
     })
   }
 
+  const moveAudio = (index: number, delta: number): void => {
+    const target = index + delta
+    if (target < 0 || target >= audioLanguages.length) return
+    const next = [...audioLanguages]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    void update({ preferredAudioLanguages: next })
+  }
+
+  const addAudio = (code: string): void => {
+    pendingFocus.current = `audio-${code}`
+    void update({ preferredAudioLanguages: [...audioLanguages, code] })
+  }
+
+  const removeAudio = (code: string): void => {
+    const index = audioLanguages.indexOf(code)
+    const remaining = audioLanguages.filter((language) => language !== code)
+    const next = remaining[Math.min(index, remaining.length - 1)]
+    pendingFocus.current = next ? `audio-${next}` : `add-audio-${code}`
+    void update({ preferredAudioLanguages: remaining })
+  }
+
+  const moveSubtitle = (index: number, delta: number): void => {
+    const target = index + delta
+    if (target < 0 || target >= subtitleLanguages.length) return
+    const next = [...subtitleLanguages]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    void update({ preferredSubtitleLanguages: next })
+  }
+
+  const addSubtitle = (code: string): void => {
+    pendingFocus.current = `subtitle-${code}`
+    void update({
+      preferredSubtitleLanguages: [...subtitleLanguages, { language: code, show: true }]
+    })
+  }
+
+  const removeSubtitle = (code: string): void => {
+    const index = subtitleLanguages.findIndex((preference) => preference.language === code)
+    const remaining = subtitleLanguages.filter(
+      (preference) => preference.language !== code
+    )
+    const next = remaining[Math.min(index, remaining.length - 1)]
+    pendingFocus.current = next
+      ? `subtitle-${next.language}`
+      : `add-subtitle-${code}`
+    void update({ preferredSubtitleLanguages: remaining })
+  }
+
+  const toggleSubtitle = (code: string): void => {
+    void update({
+      preferredSubtitleLanguages: subtitleLanguages.map((preference) =>
+        preference.language === code ? { ...preference, show: !preference.show } : preference
+      )
+    })
+  }
+
   return (
     <div className="screen screen--split" ref={root}>
       <header className="browse__head">
         <h1 className="browse__title">Settings</h1>
-        <p className="browse__sub">{session.user ? `${session.user.name} · ${session.server?.name}` : 'Jellyfin TV'}</p>
+        <p className="browse__sub">
+          {session.user ? `${session.user.name} · ${session.server?.name}` : 'Jellyfin TV'}
+        </p>
       </header>
       <ScreenScroll>
         <div className="settings">
@@ -82,7 +159,7 @@ export function SettingsScreen({
             <h2 className="settings__title">Playback</h2>
             <p className="settings__label">Maximum streaming bitrate</p>
             <div className="tabs" data-focus-row>
-              {BITRATES.map((option) => (
+              {BITRATE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -97,8 +174,225 @@ export function SettingsScreen({
               ))}
             </div>
             <p className="settings__hint">
-              Higher bitrates look better when the server and network can keep up. The player still
-              falls back to direct play when it can.
+              No limit removes the bitrate cap. The server can still transcode for codecs, HDR or
+              subtitles. In the player, Auto uses this limit; a chosen value overrides it for that
+              playback.
+            </p>
+          </section>
+
+          <section className="settings__section">
+            <h2 className="settings__title">Audio language</h2>
+            <p className="settings__hint">
+              Tracks are tried in this order. The first language available on the item wins; if
+              none match, the server&apos;s default audio track is used.
+            </p>
+            {audioLanguages.length ? (
+              <div className="settings__order">
+                {audioLanguages.map((code, index) => (
+                  <div className="settings-row" key={code}>
+                    <span className="settings-row__label">{languageLabel(code)}</span>
+                    <div className="settings-row__actions" data-focus-row>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={index === 0}
+                        aria-label={`Move ${languageLabel(code)} up`}
+                        onClick={() => moveAudio(index, -1)}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={index === audioLanguages.length - 1}
+                        aria-label={`Move ${languageLabel(code)} down`}
+                        onClick={() => moveAudio(index, 1)}
+                      >
+                        Down
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        data-focus-id={`audio-${code}`}
+                        tabIndex={-1}
+                        aria-label={`Remove ${languageLabel(code)}`}
+                        onClick={() => removeAudio(code)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="settings__hint">No preference: the server&apos;s default track is used.</p>
+            )}
+            {addableAudio.length ? (
+              <>
+                <p className="settings__label">Add a language</p>
+                <div className="tabs" data-focus-row>
+                  {addableAudio.map((language) => (
+                    <button
+                      key={language.code}
+                      type="button"
+                      className="tab"
+                      data-focus
+                      data-focus-id={`add-audio-${language.code}`}
+                      tabIndex={-1}
+                      disabled={!current}
+                      onClick={() => addAudio(language.code)}
+                    >
+                      {language.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </section>
+
+          <section className="settings__section">
+            <h2 className="settings__title">Subtitles</h2>
+            <p className="settings__hint">
+              Order is precedence. Only languages marked On turn subtitles on automatically when
+              the item has them; if none match, subtitles stay off. With no languages configured,
+              the server&apos;s default subtitle track is used.
+            </p>
+            {subtitleLanguages.length ? (
+              <div className="settings__order">
+                {subtitleLanguages.map((preference, index) => (
+                  <div className="settings-row" key={preference.language}>
+                    <span className="settings-row__label">
+                      {languageLabel(preference.language)}
+                      <span className="settings-row__state">
+                        {preference.show ? 'Default on' : 'Default off'}
+                      </span>
+                    </span>
+                    <div className="settings-row__actions" data-focus-row>
+                      <button
+                        type="button"
+                        className={`tab${preference.show ? ' is-active' : ''}`}
+                        data-focus
+                        data-focus-id={`subtitle-${preference.language}`}
+                        tabIndex={-1}
+                        aria-pressed={preference.show}
+                        aria-label={`${preference.show ? 'Disable' : 'Enable'} ${languageLabel(
+                          preference.language
+                        )} by default`}
+                        onClick={() => toggleSubtitle(preference.language)}
+                      >
+                        {preference.show ? 'On' : 'Off'}
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={index === 0}
+                        aria-label={`Move ${languageLabel(preference.language)} up`}
+                        onClick={() => moveSubtitle(index, -1)}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={index === subtitleLanguages.length - 1}
+                        aria-label={`Move ${languageLabel(preference.language)} down`}
+                        onClick={() => moveSubtitle(index, 1)}
+                      >
+                        Down
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        aria-label={`Remove ${languageLabel(preference.language)}`}
+                        onClick={() => removeSubtitle(preference.language)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="settings__hint">
+                No preference: the server&apos;s default subtitle track is used.
+              </p>
+            )}
+            {addableSubtitles.length ? (
+              <>
+                <p className="settings__label">Add a language</p>
+                <div className="tabs" data-focus-row>
+                  {addableSubtitles.map((language) => (
+                    <button
+                      key={language.code}
+                      type="button"
+                      className="tab"
+                      data-focus
+                      data-focus-id={`add-subtitle-${language.code}`}
+                      tabIndex={-1}
+                      disabled={!current}
+                      onClick={() => addSubtitle(language.code)}
+                    >
+                      {language.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </section>
+
+          <section className="settings__section">
+            <h2 className="settings__title">Display</h2>
+            <div className="settings-row">
+              <span className="settings-row__label">
+                HDR
+                <span className={`settings-row__state${hdrSupported ? ' is-on' : ''}`}>
+                  {hdrSupported ? 'Detected' : 'Not detected'}
+                </span>
+              </span>
+              <span className="settings__hint">{hdr.summary}</span>
+            </div>
+            <p className="settings__hint">
+              {hdrSupported
+                ? 'This display reports high dynamic range. HDR10 and HLG sources can direct play when the codecs support them.'
+                : 'This display reports standard dynamic range. HDR sources are converted to SDR.'}
+            </p>
+            <div className="tabs" data-focus-row>
+              <button
+                type="button"
+                className={`tab${current?.hdrEnabled ? ' is-active' : ''}`}
+                data-focus
+                tabIndex={-1}
+                disabled={!current || !hdrSupported}
+                onClick={() => void update({ hdrEnabled: true })}
+              >
+                HDR on
+              </button>
+              <button
+                type="button"
+                className={`tab${current && !current.hdrEnabled ? ' is-active' : ''}`}
+                data-focus
+                tabIndex={-1}
+                disabled={!current || !hdrSupported}
+                onClick={() => void update({ hdrEnabled: false })}
+              >
+                HDR off
+              </button>
+            </div>
+            <p className="settings__hint">
+              {hdrSupported
+                ? 'Takes effect on the next playback.'
+                : 'HDR is unavailable on this display; the setting applies when an HDR display is connected.'}
             </p>
           </section>
 
@@ -135,8 +429,8 @@ export function SettingsScreen({
           <section className="settings__section">
             <h2 className="settings__title">Home</h2>
             <p className="settings__hint">
-              Choose which shelves appear on Home, their order, and which ones are hidden until you
-              bring them back.
+              Choose which shelves appear on Home, their order, which ones stay hidden, and which
+              ones omit watched cards.
             </p>
             <div className="button-row" data-focus-row>
               <button
@@ -199,17 +493,6 @@ export function SettingsScreen({
                 Sign out
               </button>
             </div>
-          </section>
-
-          <section className="settings__section">
-            <h2 className="settings__title">About</h2>
-            <p className="settings__hint">
-              Jellyfin TV {version ? `v${version}` : ''} · unofficial client ·{' '}
-              {session.server ? `${session.server.name} ${session.server.version}` : ''}
-            </p>
-            <p className="settings__hint">
-              Signs in with your own server. No artwork or media is bundled.
-            </p>
           </section>
 
           {error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null}

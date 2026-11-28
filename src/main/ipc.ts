@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain, net } from 'electron'
+import { app, BrowserWindow, ipcMain, net, screen } from 'electron'
 import { join } from 'node:path'
 import type { BrowseSort, PlaybackOptions, ProgressReport, Settings, StopReport } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
+import { hdrDisplayFrom } from './display'
 import { JellyfinClient } from './jellyfin/client'
 import { registerMockIpc } from './mock'
 import { SessionStore } from './session'
@@ -53,6 +54,8 @@ export function registerIpc(): void {
     // Hold the window long enough to read it, then quit as before.
     setTimeout(() => app.quit(), CLOSING_OVERLAY_MS)
   })
+
+  ipcMain.handle('app:displayInfo', () => hdrDisplayFrom(screen.getPrimaryDisplay()))
 
   if (!app.isPackaged && process.env['JELLYFIN_MOCK'] === '1') {
     registerMockIpc()

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.2
+
+- Quality options now include 120 Mbps and **No limit** in Settings and the
+  player. **Auto** uses the Settings limit; the quality menu shows the current
+  stream method separately, so Auto no longer reads as if it forces transcoding.
+- Added preferred audio languages with precedence. The first matching track is
+  selected, with the server default as the fallback.
+- Added preferred subtitle languages with precedence and a per-language
+  **Default on/off** flag. With no preference the server default applies; if
+  preferences exist but none match, subtitles stay off.
+- Manage Home can hide watched cards per shelf.
+- Settings detects HDR display support, shows the colour depth and gamut, and
+  offers an HDR playback toggle when supported. HDR sources are converted to SDR
+  when the display cannot show them or the toggle is off.
+- Removed the empty About section from Settings.
+- Changing audio, subtitles or quality mid-playback now reopens the stream at the
+  current position.
+
 ## 0.1.1
 
 - Added **Check for updates** to the left rail. It reads the latest stable

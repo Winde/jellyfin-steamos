@@ -1,6 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Settings } from '@shared/types'
-import { DEFAULT_HOME_ORDER, HOME_ROW_LABELS, normalizeHiddenRows, normalizeHomeOrder } from '@shared/settings'
+import {
+  DEFAULT_HOME_ORDER,
+  HOME_ROW_LABELS,
+  normalizeHiddenRows,
+  normalizeHideWatchedRows,
+  normalizeHomeOrder
+} from '@shared/settings'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
 import { ScreenScroll } from '../components/ScreenScroll'
@@ -19,6 +25,7 @@ export function ManageHome({
   const current = settings ?? data
   const order = normalizeHomeOrder(current?.homeOrder)
   const hidden = normalizeHiddenRows(current?.hiddenHomeRows)
+  const hideWatched = normalizeHideWatchedRows(current?.hideWatchedRows)
 
   useLayoutEffect(() => {
     if (!current || !root.current) return
@@ -52,13 +59,20 @@ export function ManageHome({
     void update({ hiddenHomeRows: next })
   }
 
+  const toggleHideWatched = (id: string): void => {
+    const next = hideWatched.includes(id)
+      ? hideWatched.filter((row) => row !== id)
+      : [...hideWatched, id]
+    void update({ hideWatchedRows: next })
+  }
+
   return (
     <div className="screen screen--split" ref={root}>
       <header className="browse__head">
         <h1 className="browse__title">Manage Home</h1>
         <p className="browse__sub">
-          Choose the shelves on Home, their order, and which ones stay hidden until you bring them
-          back.
+          Choose the shelves on Home, their order, which ones stay hidden until you bring them
+          back, and which ones omit watched cards.
         </p>
       </header>
       <ScreenScroll>
@@ -67,7 +81,8 @@ export function ManageHome({
             <h2 className="settings__title">Shelves</h2>
             <p className="settings__hint">
               Up and Down change the order. Hide removes a shelf from Home without removing it from
-              this list; Show brings it back later.
+              this list; Show brings it back later. Hide watched omits cards the account has already
+              marked watched.
             </p>
             <div className="settings__order">
               {order.map((id, index) => {
@@ -112,6 +127,21 @@ export function ManageHome({
                       >
                         {isHidden ? 'Show' : 'Hide'}
                       </button>
+                      {id !== 'media' ? (
+                        <button
+                          type="button"
+                          className={`tab${hideWatched.includes(id) ? ' is-active' : ''}`}
+                          data-focus
+                          tabIndex={-1}
+                          aria-pressed={hideWatched.includes(id)}
+                          aria-label={`${
+                            hideWatched.includes(id) ? 'Show' : 'Hide'
+                          } watched items in ${HOME_ROW_LABELS[id] ?? id}`}
+                          onClick={() => toggleHideWatched(id)}
+                        >
+                          {hideWatched.includes(id) ? 'Show watched' : 'Hide watched'}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 )
@@ -124,7 +154,7 @@ export function ManageHome({
                 data-focus
                 tabIndex={-1}
                 disabled={!current}
-                onClick={() => void update({ homeOrder: [...DEFAULT_HOME_ORDER], hiddenHomeRows: [] })}
+                onClick={() => void update({ homeOrder: [...DEFAULT_HOME_ORDER], hiddenHomeRows: [], hideWatchedRows: [] })}
               >
                 Reset home
               </button>
@@ -137,6 +167,16 @@ export function ManageHome({
                 onClick={() => void update({ hiddenHomeRows: [] })}
               >
                 Show all
+              </button>
+              <button
+                type="button"
+                className="tab"
+                data-focus
+                tabIndex={-1}
+                disabled={!current || !hideWatched.length}
+                onClick={() => void update({ hideWatchedRows: [] })}
+              >
+                Show watched everywhere
               </button>
             </div>
           </section>

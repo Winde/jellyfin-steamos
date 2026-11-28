@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.1.1.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.1.2.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched.
 
 ## Run it
@@ -66,7 +66,7 @@ controller layout, updates and troubleshooting.
 Once installed, **Check for updates** at the foot of the left rail downloads and
 verifies a new AppImage and asks you to reopen the app from Steam.
 
-## What works in 0.1.1
+## What works in 0.1.2
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,
@@ -76,10 +76,16 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Movie, series, season and episode pages, cast and More like this.
 - Player: direct play, HLS transcode through hls.js, resume, progress reporting,
   paused scrub, subtitles (external VTT, image subtitles burned in), audio track,
-  quality, speed, fullscreen and Up Next autoplay.
+  quality (4–120 Mbps or no limit), speed and Up Next autoplay.
+- Preferred audio and subtitle languages with precedence; each subtitle language
+  can be set to turn on automatically. With no preference, the server default
+  applies.
 - Favourite and watched/unwatched, optimistic and confirmed by the server.
-- Reorder Home shelves, hide and restore them, and choose which libraries get
-  their own rail entry, from Settings → Manage Home / Libraries.
+- Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
+  choose which libraries get their own rail entry, from Settings → Manage Home /
+  Libraries.
+- HDR display detection and an HDR playback toggle that is enabled when the
+  display supports it.
 - **Check for updates** in the rail reads GitHub Releases, shows the notes and
   installs a verified AppImage in place.
 - Recently added episodes for TV libraries.
@@ -137,7 +143,8 @@ documented exception is the media URL itself, which Chromium needs to play.
 - HEVC/MKV generally transcodes to H.264; MP4/H.264 can direct play. The device
   profile is built from the platform's codec probe.
 - Updates are a manual **Check for updates**; nothing installs silently.
-- 4K/HDR tuning and trickplay thumbnails are follow-ups.
+- 4K/HDR direct play depends on the display's HDR support and Chromium's codec
+  support; trickplay thumbnails are follow-ups.
 - Live end-to-end tests need a Jellyfin account; the repository contains no
   credentials or server addresses.
 

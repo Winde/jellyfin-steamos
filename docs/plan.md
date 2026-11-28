@@ -18,8 +18,8 @@ The first release covers the parts a household actually uses on a TV:
 - a left navigation rail over a row-based home screen, exactly like `beacon-linux`.
 
 Out of scope for v1: Live TV/DVR, music, books, photos, SyncPlay, downloads,
-remote control of other sessions, trailers, and HDR-specific tuning. They are
-good v2/v3 candidates and the data layer is not designed to block them.
+remote control of other sessions, trailers, and HDR-specific colour tuning. They
+are good v2/v3 candidates and the data layer is not designed to block them.
 
 The reference UX is `beacon-linux`: a permanent icon rail on the left, screens
 made of horizontal rows, a focus engine that works with a d-pad, keyboard or
@@ -140,11 +140,13 @@ Full-screen overlay, not a route. Same control grammar as Beacon:
   A again plays.
 - Controls: Back, Play/Pause, Subtitles, Audio, Quality, Speed.
 - Menus: subtitles (Off + server text tracks), audio (server tracks), quality
-  (Auto + bitrate/height steps), speed (0.75–2×).
+  (Auto, 4–120 Mbps, No limit), speed (0.75–2×).
 - Up Next card in the last 15 s: A plays it, B keeps watching. Autoplay on end
   when the viewer has not dismissed it.
-- v2: Skip Intro via Jellyfin media segments; playback info panel showing
-  Direct Play/Transcode and bitrate; trickplay thumbnails while scrubbing.
+- The quality menu names the current stream method (Direct play / Direct stream /
+  Transcoding) separately from Auto.
+- v2: Skip Intro via Jellyfin media segments; trickplay thumbnails while
+  scrubbing.
 
 ### Onboarding and account
 
@@ -514,9 +516,10 @@ Outcomes:
 - Audio track: renegotiate with `AudioStreamIndex`, resume at the current
   position. Jellyfin generally cannot switch audio in an open HLS session.
 - Quality: map Auto and a short ladder to `MaxStreamingBitrate`, then renegotiate.
-  Suggested ladder: 4, 8, 12, 20, 40, 80 Mbps, labelled with the height the
-  server is likely to produce. Show the actual height/bitrate from the selected
-  media source.
+  Ladder: 4, 8, 12, 20, 40, 80, 120 Mbps and No limit. Show the current stream
+  method separately from the selected cap.
+- Preferred audio and subtitle languages are ordered; the first matching track
+  wins. Subtitle languages also carry a default-on flag.
 - Changing either shows the player's starting spinner for a beat and keeps the
   old audio until the new stream is ready where possible.
 
@@ -746,7 +749,8 @@ resume it, finish it, and see Continue/Next Up update on Home without a restart.
 - Quick Connect and server discovery.
 - Cached first paint and stale-while-revalidate for Home and detail pages.
 - On-screen keyboard search polish and recent searches.
-- Settings: max bitrate, autoplay next, preferred subtitle/audio language.
+- Settings: max bitrate, autoplay next, ordered audio subtitle languages with
+  per-language defaults, per-shelf watched filters, HDR detection/toggle.
 - Profile switching and "Who's watching" (if `/Users` is readable; otherwise
   per-user sign-in).
 - Skip Intro via `/MediaSegments/{itemId}`.
@@ -779,7 +783,7 @@ representative MP4 and HEVC item, and updates to the next build.
 | TV remote key codes vary | Some buttons do nothing | Keyboard parity, gamepad mapping, map common media keys; document remotes. |
 | Multi-user profile list hidden (`/Users/Public` may be empty) | No "Who's watching" picker | Per-user sign-in in v1; admin API or stored profiles in v2. |
 | Large libraries make browse/search slow | Sluggish TV UI | Paged `/Items` with `startIndex`/`limit`, TTL caches, optional local index in v2. |
-| 4K/HDR playback | Stutter, washed-out colours | Cap bitrate, transcode to SDR/H.264, tune in v2 with real hardware. |
+| 4K/HDR playback | Stutter, washed-out colours | Detect HDR, restrict the device profile to SDR when unavailable, allow HDR when enabled; tune in v2 with real hardware. |
 | Beacon code license | Attribution missed | MIT notice, `ACKNOWLEDGEMENTS.md`, keep the license text in the repo. |
 
 ## 13. Decisions to confirm
