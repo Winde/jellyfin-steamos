@@ -1,4 +1,4 @@
-import { Heart, Home, LogOut, Movie, RefreshDouble, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
+import { Heart, Home, LogOut, Movie, Refresh, RefreshDouble, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
 import type { LibraryView } from '@shared/types'
 
 export type RailSection = 'home' | 'browse' | 'favourites' | 'search' | 'settings'
@@ -17,6 +17,8 @@ interface NavRailProps {
   userName: string | null
   serverName: string | null
   version: string | null
+  refreshingContent?: boolean
+  onRefreshContent?: () => void
   checking?: boolean
   availableVersion?: string | null
   onCheckForUpdates?: () => void
@@ -36,6 +38,8 @@ export function NavRail({
   userName,
   serverName,
   version,
+  refreshingContent = false,
+  onRefreshContent,
   checking = false,
   availableVersion = null,
   onCheckForUpdates
@@ -123,6 +127,31 @@ export function NavRail({
       ) : null}
 
       <div className="rail__footer">
+        <button
+          type="button"
+          className="rail__item"
+          data-focus
+          tabIndex={-1}
+          title="Refresh content"
+          disabled={refreshingContent}
+          aria-busy={refreshingContent}
+          onClick={onRefreshContent}
+        >
+          {refreshingContent ? (
+            <span className="rail__spinner" aria-hidden />
+          ) : (
+            <Refresh
+              className="rail__icon"
+              width={20}
+              height={20}
+              strokeWidth={1.7}
+              aria-hidden
+            />
+          )}
+          <span className="rail__label">
+            {refreshingContent ? 'Refreshing…' : 'Refresh content'}
+          </span>
+        </button>
         {onCheckForUpdates ? (
           <button
             type="button"

@@ -1,4 +1,4 @@
-import type { DisplayInfo } from '@shared/types'
+import type { DisplayInfo, HdrMode } from '@shared/types'
 
 export interface DisplaySignals {
   colorSpace?: string
@@ -29,4 +29,9 @@ export function hdrDisplayFrom(signals: DisplaySignals): DisplayInfo {
     colorSpace,
     summary: `${hdr ? 'HDR' : 'SDR'} · ${bits}-bit · ${gamut}`
   }
+}
+
+/** Force HDR deliberately bypasses a false-negative display signal. */
+export function hdrAllowedFor(mode: HdrMode, detected: boolean): boolean {
+  return mode !== 'off' && (detected || mode === 'force')
 }

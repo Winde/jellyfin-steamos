@@ -19,10 +19,16 @@ interface BrowseProps {
   onOpen: (card: Card) => void
   initialLibraryId?: string
   onLibraryChange?: (libraryId: string) => void
+  refreshKey?: number
 }
 
-export function Browse({ onOpen, initialLibraryId, onLibraryChange }: BrowseProps): React.JSX.Element {
-  const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
+export function Browse({
+  onOpen,
+  initialLibraryId,
+  onLibraryChange,
+  refreshKey = 0
+}: BrowseProps): React.JSX.Element {
+  const libraries = useAsync(() => window.jellyfin.catalog.browse(), [refreshKey])
   const [active, setActive] = useState<string | null>(initialLibraryId ?? null)
   const [sort, setSort] = useState<BrowseSort>('newest')
   const placed = useRef(false)
@@ -41,7 +47,7 @@ export function Browse({ onOpen, initialLibraryId, onLibraryChange }: BrowseProp
       active
         ? window.jellyfin.catalog.browseLibrary(active, sort)
         : Promise.resolve(null),
-    [active, sort]
+    [active, sort, refreshKey]
   )
 
   useLayoutEffect(() => {

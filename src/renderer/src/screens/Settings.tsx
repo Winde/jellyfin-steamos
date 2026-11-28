@@ -371,46 +371,99 @@ export function SettingsScreen({
             <div className="settings-row">
               <span className="settings-row__label">
                 HDR
-                <span className={`settings-row__state${hdrSupported ? ' is-on' : ''}`}>
-                  {hdrSupported ? 'Detected' : 'Not detected'}
+                <span
+                  className={`settings-row__state${
+                    current?.hdrMode !== 'off' && (current?.hdrMode === 'force' || hdrSupported)
+                      ? ' is-on'
+                      : ''
+                  }`}
+                >
+                  {current?.hdrMode === 'off'
+                    ? 'Off'
+                    : current?.hdrMode === 'force'
+                      ? 'Forced'
+                      : hdrSupported
+                        ? 'Detected'
+                        : 'Not detected'}
                 </span>
               </span>
               <span className="settings__hint">{hdr.summary}</span>
             </div>
             <p className="settings__hint">
-              {hdrSupported
-                ? 'This display reports high dynamic range. HDR10 and HLG sources can direct play when the codecs support them.'
-                : 'This display reports standard dynamic range. HDR sources are converted to SDR.'}
+              {current?.hdrMode === 'force'
+                ? 'Force HDR is on. HDR sources are advertised even though this display reports SDR; check the TV indicator on the next playback.'
+                : hdrSupported
+                  ? 'This display reports high dynamic range. HDR10 and HLG sources can direct play when the codecs support them.'
+                  : 'This display reports standard dynamic range. HDR sources are converted to SDR unless you force HDR below.'}
             </p>
             <div className="tabs" data-focus-row>
               <button
                 type="button"
-                className={`tab${current?.hdrEnabled ? ' is-active' : ''}`}
+                className={`tab${current?.hdrMode === 'auto' ? ' is-active' : ''}`}
                 data-focus
                 tabIndex={-1}
-                aria-pressed={current?.hdrEnabled === true}
+                aria-pressed={current?.hdrMode === 'auto'}
                 disabled={!current}
-                onClick={() => void update({ hdrEnabled: true })}
+                onClick={() => void update({ hdrMode: 'auto' })}
               >
-                HDR on
+                Auto
               </button>
               <button
                 type="button"
-                className={`tab${current && !current.hdrEnabled ? ' is-active' : ''}`}
+                className={`tab${current?.hdrMode === 'force' ? ' is-active' : ''}`}
                 data-focus
                 tabIndex={-1}
-                aria-pressed={current?.hdrEnabled === false}
+                aria-pressed={current?.hdrMode === 'force'}
                 disabled={!current}
-                onClick={() => void update({ hdrEnabled: false })}
+                onClick={() => void update({ hdrMode: 'force' })}
               >
-                HDR off
+                Force HDR
+              </button>
+              <button
+                type="button"
+                className={`tab${current?.hdrMode === 'off' ? ' is-active' : ''}`}
+                data-focus
+                tabIndex={-1}
+                aria-pressed={current?.hdrMode === 'off'}
+                disabled={!current}
+                onClick={() => void update({ hdrMode: 'off' })}
+              >
+                Off
               </button>
             </div>
             <p className="settings__hint">
-              {hdrSupported
-                ? 'Takes effect on the next playback.'
-                : 'This display is SDR. The choice is stored and applies when an HDR display is connected.'}
+              Force HDR advertises HDR even when Electron reports SDR. Use it on SteamOS Game Mode
+              if the TV shows HDR but the app does not detect it. Confirm with the TV&apos;s HDR
+              indicator: Chromium may still render an SDR image even when the server sends HDR.
             </p>
+            {!hdrSupported ? (
+              <div className="settings__diagnostics">
+                <p className="settings__label">Detection details</p>
+                <p className="settings__hint">
+                  Electron {hdr.electron ?? 'unknown'} · Chromium {hdr.chromium ?? 'unknown'} ·{' '}
+                  {hdr.sessionType || 'unknown session'}
+                  {hdr.wayland ? ' · Wayland display present' : ' · no Wayland display'}
+                  {hdr.x11 ? ' · X11 display present' : ' · no X11 display'} · ozone{' '}
+                  {hdr.ozonePlatform || 'unknown'}
+                </p>
+                <p className="settings__hint">
+                  Electron display: {hdr.colorDepth || 0}-bit
+                  {hdr.depthPerComponent ? `, ${hdr.depthPerComponent} bits/component` : ''}
+                  {hdr.colorSpace ? `, ${hdr.colorSpace}` : ', no colour space reported'}.
+                </p>
+                <p className="settings__hint">
+                  Chromium: dynamic-range {localHdr.dynamicRange ? 'high' : 'standard'} · video{' '}
+                  {localHdr.videoDynamicRange ? 'high' : 'standard'} · gamut {localHdr.colorGamut}.
+                </p>
+                {hdr.wayland && hdr.x11 ? (
+                  <p className="settings__hint">
+                    Both Wayland and X11 are present. Electron may be running through XWayland,
+                    which does not carry the compositor&apos;s HDR state.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            <p className="settings__hint">Takes effect on the next playback.</p>
           </section>
 
           <section className="settings__section">

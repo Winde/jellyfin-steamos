@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Added live content updates over Jellyfin's WebSocket. A completed library
+  scan clears the Home/page caches and refreshes Home, Browse, Favourites and
+  the open Detail page without a restart. The socket reconnects with backoff and
+  closes on sign-out.
+- Added **Refresh content** to the rail as a manual fallback for servers that do
+  not deliver the library event.
+- HDR is now Auto / Force HDR / Off. When detection fails, Settings shows the
+  Electron display, Chromium media-query, session and Wayland signals; Force HDR
+  advertises HDR on false-negative SteamOS/Game Mode displays.
+
 ## 0.3.0
 
 - Added MKV direct play when the runtime can play Matroska. MP4 and MKV now use

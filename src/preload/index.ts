@@ -60,6 +60,13 @@ const api: JellyfinApi = {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (next: Partial<Settings>) => ipcRenderer.invoke('settings:set', next)
   },
+  content: {
+    onChanged: (listener: () => void) => {
+      const handler = (): void => listener()
+      ipcRenderer.on('content:changed', handler)
+      return () => ipcRenderer.removeListener('content:changed', handler)
+    }
+  },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),
     notes: () => ipcRenderer.invoke('updates:notes'),

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import type { Settings } from '@shared/types'
 import {
   DEFAULT_HOME_ORDER,
+  normalizeHdrMode,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHomeOrder,
@@ -14,6 +15,7 @@ import {
 type StoredSettings = Partial<Settings> & {
   preferredAudioLanguage?: unknown
   preferredSubtitleLanguage?: unknown
+  hdrEnabled?: unknown
 }
 
 const DEFAULTS: Settings = {
@@ -25,7 +27,7 @@ const DEFAULTS: Settings = {
   hiddenHomeRows: [],
   hideWatchedRows: [],
   railLibraries: null,
-  hdrEnabled: true
+  hdrMode: 'auto'
 }
 
 export class SettingsStore {
@@ -64,7 +66,7 @@ export class SettingsStore {
           : raw.railLibraries === null
             ? null
             : null,
-        hdrEnabled: typeof raw.hdrEnabled === 'boolean' ? raw.hdrEnabled : DEFAULTS.hdrEnabled
+        hdrMode: normalizeHdrMode(raw.hdrMode, raw.hdrEnabled)
       }
     } catch {
       this.cached = { ...DEFAULTS, homeOrder: [...DEFAULT_HOME_ORDER] }
@@ -77,6 +79,7 @@ export class SettingsStore {
     merged.homeOrder = normalizeHomeOrder(merged.homeOrder)
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
     merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
+    merged.hdrMode = normalizeHdrMode(merged.hdrMode)
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)
     merged.preferredSubtitleLanguages = normalizeSubtitlePreferences(
       merged.preferredSubtitleLanguages

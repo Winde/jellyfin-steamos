@@ -22,7 +22,10 @@ function csp(): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    // Bundle ws into the main process. It is small, has no required native
+    // dependencies, and then the WebSocket client cannot be lost if the
+    // packaged node_modules layout changes.
+    plugins: [externalizeDepsPlugin({ exclude: ['ws'] })],
     resolve: {
       alias: { '@shared': resolve('src/shared') }
     }

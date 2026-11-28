@@ -46,6 +46,8 @@ fixture rows, detail pages and a public HLS test stream.
 - `JELLYFIN_SHOT_SCRIPT` runs JavaScript before the capture, for example
   `document.querySelector('.tile').click()`.
 - `JELLYFIN_MOCK=1` uses the fixture server.
+- `JELLYFIN_DEBUG_EVENTS=1` logs Jellyfin WebSocket connect, close and reconnect
+  events in the main process.
 - `JELLYFIN_URL`, `JELLYFIN_USERNAME`, `JELLYFIN_PASSWORD` are read by live
   integration checks.
 
@@ -71,6 +73,9 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,
   Recently added episodes, Favourites.
+- Live content updates over Jellyfin's WebSocket: a completed library scan
+  refreshes Home, Browse, Favourites and the open Detail page without a
+  restart. **Refresh content** in the rail is the manual fallback.
 - Browse every video library with Newest / Oldest / A–Z / Z–A.
 - Search with a d-pad on-screen keyboard and live results.
 - Movie, series, season and episode pages, cast and More like this.
@@ -87,13 +92,14 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
   choose which libraries get their own rail entry, from Settings → Manage Home /
   Libraries.
-- HDR display detection and an HDR playback toggle that is enabled when the
-  display supports it.
+- HDR display detection with Auto / Force HDR / Off. When detection fails,
+  Settings shows the Electron display, Chromium media-query, session and
+  Wayland signals, and Force HDR lets a SteamOS display be tested anyway.
 - **Check for updates** in the rail reads GitHub Releases, shows the notes and
   installs a verified AppImage in place.
 - Recently added episodes for TV libraries.
 - Disk-first Home cache, with detail pages kept in memory for Back and re-reads.
-  Home revalidates on focus and reconnect.
+  Home revalidates on focus, reconnect and server library changes.
 - TV focus engine: d-pad, keyboard, standard gamepad, Steam virtual pad.
 
 ## Controls
@@ -127,6 +133,7 @@ main process
   SessionStore         server + user + token + device id (safeStorage)
   ProgressQueue        batched /Sessions/Playing/* reports, disk-backed
   HomeStore/PageStore  account-scoped caches, atomic writes
+  JellyfinEvents       WebSocket library changes, reconnect and keepalive
         │ IPC
 renderer (React)        ▼
   focus engine          spatial navigation from d-pad / stick / arrows
@@ -147,8 +154,11 @@ documented exception is the media URL itself, which Chromium needs to play.
   advertised when Chromium can play it; EAC3/AC3/DTS/TrueHD still transcode
   audio because Chromium cannot decode them.
 - Updates are a manual **Check for updates**; nothing installs silently.
-- 4K/HDR direct play depends on the display's HDR support and Chromium's codec
-  support; trickplay thumbnails are follow-ups.
+- 4K/HDR direct play depends on the display's HDR support, the compositor path
+  and Chromium's codec support. SteamOS Game Mode may report HDR to Steam while
+  Electron still sees SDR; Force HDR in Settings advertises it anyway, but the
+  TV's HDR indicator is the real confirmation. Trickplay thumbnails are
+  follow-ups.
 - Live end-to-end tests need a Jellyfin account; the repository contains no
   credentials or server addresses.
 

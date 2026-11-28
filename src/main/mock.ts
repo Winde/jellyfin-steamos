@@ -166,7 +166,7 @@ function settings(): Settings {
     hiddenHomeRows: [],
     hideWatchedRows: [],
     railLibraries: null,
-    hdrEnabled: true
+    hdrMode: 'auto'
   }
 }
 

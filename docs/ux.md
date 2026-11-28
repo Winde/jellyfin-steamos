@@ -369,10 +369,17 @@ A normal screen in the stack with a vertical list of rows (not a modal):
     On/Off default. Only On languages turn subtitles on automatically. With no
     languages configured the server's default is used; if preferences exist but
     none match, subtitles stay off.
-  - HDR: the detected display support and its colour depth/gamut are shown. The
-    HDR playback toggle is available only when the display reports HDR; when
-    off (or unsupported), HDR sources are converted to SDR.
+  - HDR: Auto / Force HDR / Off. Auto follows the detected display and the
+    Chromium dynamic-range signal. When detection fails, the section shows the
+    Electron display, Chromium media-query, session and Wayland signals. Force
+    HDR advertises HDR anyway; the TV's HDR indicator is the real confirmation.
+    Off converts HDR sources to SDR.
   - Skip intro automatically: off by default.
+- **Content refresh**
+  - Jellyfin's WebSocket library event refreshes Home, Browse, Favourites and
+    the open Detail page when a scan adds content.
+  - **Refresh content** in the rail re-reads the same screens manually and
+    re-reads the library list.
 - **Home**
   - A Manage Home screen lists every shelf: Continue watching, Next up, My
     media, Recently added movies, Recently added episodes and Favourites.

@@ -25,11 +25,12 @@ import type {
   SubtitleTrack
 } from '@shared/types'
 import { HomeStore, PageStore } from '../cache'
-import { hdrDisplayFrom } from '../display'
+import { hdrAllowedFor, hdrDisplayFrom } from '../display'
 import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
 import { normalizeHiddenRows, normalizeHideWatchedRows, normalizeHomeOrder } from '@shared/settings'
+import { authHeader } from './auth'
 import { filterHomeRows } from './home-rows'
 import { pickAudioTrack, pickSubtitleTrack } from './language'
 import { playMethodFor } from './playback'
@@ -54,7 +55,6 @@ import type {
   SessionUser
 } from './types'
 
-const VERSION = '0.3.0'
 const CARD_FIELDS = 'ProductionYear,SeriesId,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
 const DETAIL_FIELDS =
   'Overview,Genres,ProductionYear,People,ProviderIds,Taglines,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
@@ -79,17 +79,6 @@ export interface JellyfinClientOptions {
   progressPath: string
   fetchImpl?: FetchImpl
   onDataChanged?: () => void
-}
-
-function authHeader(deviceId: string, token?: string | null): string {
-  const parts = [
-    'Client="Jellyfin TV"',
-    'Device="Living Room"',
-    `DeviceId="${deviceId}"`,
-    `Version="${VERSION}"`
-  ]
-  if (token) parts.push(`Token="${token}"`)
-  return `MediaBrowser ${parts.join(', ')}`
 }
 
 function sameServer(a: string, b: string): boolean {
@@ -704,9 +693,9 @@ export class JellyfinClient {
       const preferred = pickSubtitleTrack(itemStreams, settings.preferredSubtitleLanguages)
       requestedSubtitle = preferred === undefined ? undefined : preferred?.Index ?? null
     }
-    const hdrAllowed =
-      settings.hdrEnabled &&
-      (hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr))
+    const detectedHdr =
+      hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr)
+    const hdrAllowed = hdrAllowedFor(settings.hdrMode, detectedHdr)
     const profile = buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed)
     const body = {
       UserId: session.userId,

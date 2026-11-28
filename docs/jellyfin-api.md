@@ -292,6 +292,27 @@ Search hints are lightweight (`ItemId`, `Name`, `Type`, `Series`,
 `ProductionYear`, `ImageTag`); use them for a suggestion strip or while typing,
 then resolve ids to cards only when needed. The app groups results by `Type`.
 
+### 3.6 Live updates (WebSocket)
+
+Jellyfin pushes library and user changes over one socket:
+
+```
+ws(s)://<server>/socket?deviceId=<deviceId>
+Authorization: MediaBrowser Client="Jellyfin TV", Device="...", DeviceId="...", Version="...", Token="<token>"
+```
+
+Jellyfin 10.11 rejects the handshake with **403** when only `api_key` is sent;
+the `Authorization` header is required. Do not put the token in the URL; the
+main process holds it in the header so it never reaches the renderer or logs.
+
+- Send `{"MessageType":"KeepAlive"}` about every 30 s, and reset the timer on
+  `ForceKeepAlive`.
+- `LibraryChanged` is batched after a scan. Treat it as "content may have
+  changed", clear the Home and page caches, and let the visible screens re-read.
+- Reconnect with backoff after a close or network change; stop on sign-out and
+  app quit.
+- A manual refresh is still worth keeping: events can be delayed or missed.
+
 ## 4. Images
 
 Image routes are usually public and return permissive CORS headers. Check the

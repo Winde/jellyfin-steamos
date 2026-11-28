@@ -44,6 +44,7 @@ artwork.
 - [electron-vite](https://electron-vite.org/)
 - [hls.js](https://github.com/video-dev/hls.js)
 - [iconoir](https://iconoir.com/)
+- [ws](https://github.com/websockets/ws)
 - [Vitest](https://vitest.dev/)
 
 Each keeps its own license; see `node_modules` and the packaged notices.

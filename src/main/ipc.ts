@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { BrowseSort, PlaybackOptions, ProgressReport, Settings, StopReport } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
 import { hdrDisplayFrom } from './display'
+import { JellyfinEvents } from './jellyfin/events'
 import { JellyfinClient } from './jellyfin/client'
 import { registerMockIpc } from './mock'
 import { SessionStore } from './session'
@@ -26,6 +27,20 @@ export const client = new JellyfinClient({
   pageStore,
   progressPath: join(userData(), 'progress-queue.json')
 })
+
+const events = new JellyfinEvents({
+  session: sessionStore,
+  debug: process.env['JELLYFIN_DEBUG_EVENTS'] === '1',
+  onContentChanged: () => {
+    homeStore.clear()
+    pageStore.clear()
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('content:changed')
+    }
+  }
+})
+
+app.on('before-quit', () => events.stop())
 
 const updater = new Updater({
   currentVersion: () => app.getVersion(),
@@ -55,7 +70,25 @@ export function registerIpc(): void {
     setTimeout(() => app.quit(), CLOSING_OVERLAY_MS)
   })
 
-  ipcMain.handle('app:displayInfo', () => hdrDisplayFrom(screen.getPrimaryDisplay()))
+  ipcMain.handle('app:displayInfo', () => {
+    const display = hdrDisplayFrom(screen.getPrimaryDisplay())
+    const sessionType =
+      process.env['XDG_SESSION_TYPE'] ||
+      (process.env['WAYLAND_DISPLAY'] ? 'wayland' : process.env['DISPLAY'] ? 'x11' : '') ||
+      (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : '')
+    return {
+      ...display,
+      sessionType,
+      wayland: Boolean(process.env['WAYLAND_DISPLAY']),
+      x11: Boolean(process.env['DISPLAY']),
+      ozonePlatform:
+        app.commandLine.getSwitchValue('ozone-platform') ||
+        process.env['ELECTRON_OZONE_PLATFORM_HINT'] ||
+        'default',
+      electron: process.versions.electron,
+      chromium: process.versions.chrome
+    }
+  })
 
   if (!app.isPackaged && process.env['JELLYFIN_MOCK'] === '1') {
     registerMockIpc()
@@ -63,17 +96,34 @@ export function registerIpc(): void {
   }
 
   ipcMain.handle('auth:session', () => client.sessionInfo())
-  ipcMain.handle('auth:status', () => client.status())
+  ipcMain.handle('auth:status', async () => {
+    const status = await client.status()
+    if (status.signedIn) events.start()
+    else events.stop()
+    return status
+  })
   ipcMain.handle('auth:storage', () => sessionStore.storage())
-  ipcMain.handle('auth:signIn', (_event, serverUrl: string, username: string, password: string) =>
-    client.signIn(serverUrl, username, password)
+  ipcMain.handle(
+    'auth:signIn',
+    async (_event, serverUrl: string, username: string, password: string) => {
+      const status = await client.signIn(serverUrl, username, password)
+      events.restart()
+      return status
+    }
   )
   ipcMain.handle('auth:quickConnectStart', (_event, serverUrl: string) =>
     client.quickConnectStart(serverUrl)
   )
-  ipcMain.handle('auth:quickConnectPoll', (_event, secret: string) => client.quickConnectPoll(secret))
+  ipcMain.handle('auth:quickConnectPoll', async (_event, secret: string) => {
+    const status = await client.quickConnectPoll(secret)
+    if (status) events.restart()
+    return status
+  })
   ipcMain.handle('auth:quickConnectCancel', () => client.quickConnectCancel())
-  ipcMain.handle('auth:signOut', () => client.signOut())
+  ipcMain.handle('auth:signOut', async () => {
+    events.stop()
+    await client.signOut()
+  })
   ipcMain.handle('auth:servers', () => client.servers())
   ipcMain.handle('auth:addServer', (_event, serverUrl: string) => client.publicInfo(serverUrl))
   ipcMain.handle('auth:discover', () => client.discover())
@@ -122,4 +172,6 @@ export function registerIpc(): void {
     process.env['JELLYFIN_OPEN'] ??
     null
   )
+
+  events.start()
 }

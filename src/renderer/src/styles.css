@@ -1120,6 +1120,18 @@ button {
   line-height: 1.45;
 }
 
+.settings__diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 760px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--border);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border-radius: var(--radius);
+}
+
 .settings .tabs {
   padding-left: 8px;
   padding-right: 8px;

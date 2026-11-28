@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hdrDisplayFrom } from './display'
+import { hdrAllowedFor, hdrDisplayFrom } from './display'
 
 describe('display HDR detection', () => {
   it('treats an 8-bit sRGB display as SDR', () => {
@@ -26,5 +26,12 @@ describe('display HDR detection', () => {
     expect(
       hdrDisplayFrom({ colorSpace: '{primaries:BT2020, transfer:HLG}', colorDepth: 30 }).hdr
     ).toBe(true)
+  })
+
+  it('lets force HDR bypass a false-negative detection, but off always wins', () => {
+    expect(hdrAllowedFor('auto', false)).toBe(false)
+    expect(hdrAllowedFor('auto', true)).toBe(true)
+    expect(hdrAllowedFor('force', false)).toBe(true)
+    expect(hdrAllowedFor('off', true)).toBe(false)
   })
 })

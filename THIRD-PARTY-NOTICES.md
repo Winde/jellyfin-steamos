@@ -22,6 +22,7 @@ project's updater, under the same MIT licence.
 | React / React DOM | MIT | https://react.dev/ |
 | hls.js | Apache-2.0 | https://github.com/video-dev/hls.js |
 | iconoir-react / iconoir | MIT | https://iconoir.com/ |
+| ws | MIT | https://github.com/websockets/ws |
 
 The application icon (`build/icon.svg` / `build/icon.png`) is the **Iconoir
 "Tv" glyph**, rendered on a plain rounded background. It is not an AI-generated

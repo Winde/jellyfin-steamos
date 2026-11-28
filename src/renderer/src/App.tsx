@@ -53,6 +53,7 @@ export default function App(): React.JSX.Element {
   const [appSettings, setAppSettings] = useState<Settings | null>(null)
   const [libraries, setLibraries] = useState<LibraryView[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
+  const [refreshingContent, setRefreshingContent] = useState(false)
   const [player, setPlayer] = useState<{ itemId: string; startAtMs?: number } | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [update, setUpdate] = useState<UpdateState | null>(null)
@@ -68,6 +69,7 @@ export default function App(): React.JSX.Element {
   const focusByRoute = useRef(new Map<number, HTMLElement>())
   const seenRoutes = useRef<number[]>([])
   const activeRouteId = useRef<number | null>(null)
+  const refreshFeedback = useRef<number | undefined>(undefined)
 
   const rememberFocus = useCallback(() => {
     const active = stackRef.current[stackRef.current.length - 1]
@@ -238,6 +240,25 @@ export default function App(): React.JSX.Element {
     } catch {
       // Keep the optimistic session; the next screen read decides.
     }
+  }, [])
+
+  const refreshContent = useCallback(() => {
+    setRefreshKey((key) => key + 1)
+    setRefreshingContent(true)
+    window.clearTimeout(refreshFeedback.current)
+    refreshFeedback.current = window.setTimeout(() => setRefreshingContent(false), 900)
+    void loadPreferences()
+  }, [loadPreferences])
+
+  useEffect(() => {
+    return window.jellyfin.content.onChanged(() => {
+      setRefreshKey((key) => key + 1)
+      void loadPreferences()
+    })
+  }, [loadPreferences])
+
+  useEffect(() => {
+    return () => window.clearTimeout(refreshFeedback.current)
   }, [])
 
   useEffect(() => {
@@ -580,6 +601,7 @@ export default function App(): React.JSX.Element {
             onOpen={openCard}
             initialLibraryId={route.libraryId}
             onLibraryChange={openLibrary}
+            refreshKey={refreshKey}
           />
         )
       case 'favourites':
@@ -644,6 +666,8 @@ export default function App(): React.JSX.Element {
             userName={session.user?.name ?? null}
             serverName={session.server?.name ?? null}
             version={version}
+            refreshingContent={refreshingContent}
+            onRefreshContent={refreshContent}
             checking={update?.name === 'checking'}
             availableVersion={knownUpdate?.latest ?? null}
             onCheckForUpdates={requestUpdateCheck}

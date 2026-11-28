@@ -1,4 +1,4 @@
-import type { SubtitleLanguagePreference } from './types'
+import type { HdrMode, SubtitleLanguagePreference } from './types'
 
 export const DEFAULT_HOME_ORDER = [
   'continue',
@@ -204,6 +204,16 @@ export function normalizeHiddenRows(value: unknown): string[] {
 /** Shelves that hide cards already marked watched. */
 export function normalizeHideWatchedRows(value: unknown): string[] {
   return normalizeHiddenRows(value)
+}
+
+/**
+ * HDR mode. Existing settings stored a boolean; keep the choice (including
+ * `false` -> off) while new files use the explicit three-state value.
+ */
+export function normalizeHdrMode(value: unknown, legacyEnabled?: unknown): HdrMode {
+  if (value === 'auto' || value === 'force' || value === 'off') return value
+  if (legacyEnabled === false) return 'off'
+  return 'auto'
 }
 
 /**

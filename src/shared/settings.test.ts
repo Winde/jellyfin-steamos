@@ -5,6 +5,7 @@ import {
   UNLIMITED_BITRATE,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
+  normalizeHdrMode,
   normalizeHomeOrder,
   normalizeLanguagePreferences,
   normalizeSubtitlePreferences
@@ -50,6 +51,17 @@ describe('quality options', () => {
   it('offers 120 Mbps and a no-limit value', () => {
     expect(BITRATE_OPTIONS.map((option) => option.label)).toContain('120 Mbps')
     expect(BITRATE_OPTIONS.at(-1)).toEqual({ value: UNLIMITED_BITRATE, label: 'No limit' })
+  })
+})
+
+describe('HDR mode', () => {
+  it('keeps explicit modes and migrates the old boolean', () => {
+    expect(normalizeHdrMode('auto')).toBe('auto')
+    expect(normalizeHdrMode('force')).toBe('force')
+    expect(normalizeHdrMode('off')).toBe('off')
+    expect(normalizeHdrMode(undefined, false)).toBe('off')
+    expect(normalizeHdrMode(undefined, true)).toBe('auto')
+    expect(normalizeHdrMode('nope', false)).toBe('off')
   })
 })
 

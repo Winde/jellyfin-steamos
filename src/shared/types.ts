@@ -181,12 +181,24 @@ export interface PlaybackCapabilities {
 }
 
 /** The primary display's HDR-related signals. */
+export type HdrMode = 'auto' | 'force' | 'off'
+
 export interface DisplayInfo {
   hdr: boolean
   colorDepth: number
   depthPerComponent: number
   colorSpace: string
   summary: string
+  /** Linux session type, e.g. `wayland` or `x11`. */
+  sessionType?: string
+  /** The compositor reports a Wayland display. */
+  wayland?: boolean
+  /** An X11 display is also present (the app may be running through XWayland). */
+  x11?: boolean
+  /** Native windowing backend Electron is actually using, when known. */
+  ozonePlatform?: string
+  electron?: string
+  chromium?: string
 }
 
 export interface PlaybackOptions {
@@ -286,8 +298,8 @@ export interface Settings {
   hideWatchedRows: string[]
   /** Library ids shown in the rail, or null for every supported library. */
   railLibraries: string[] | null
-  /** Allow HDR direct play when the display and codecs support it. */
-  hdrEnabled: boolean
+  /** Auto follows the display; force advertises HDR when detection is wrong. */
+  hdrMode: HdrMode
 }
 
 export interface JellyfinApi {
@@ -340,6 +352,11 @@ export interface JellyfinApi {
   settings: {
     get(): Promise<Settings>
     set(next: Partial<Settings>): Promise<Settings>
+  }
+  /** Server-pushed changes, kept in the main process. */
+  content: {
+    /** Subscribe to library changes; returns an unsubscribe function. */
+    onChanged(listener: () => void): () => void
   }
   /**
    * GitHub Releases is the only update channel. `install` replaces this
