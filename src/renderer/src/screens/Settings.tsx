@@ -15,15 +15,18 @@ import { errorMessage } from '../lib/errors'
 export function SettingsScreen({
   session,
   onSettingsChanged,
-  onManageHome
+  onManageHome,
+  onLicences
 }: {
   session: SessionInfo
   onSettingsChanged?: (settings: Settings) => void
   onManageHome: () => void
+  onLicences: () => void
 }): React.JSX.Element {
   const { data, error } = useAsync(() => window.jellyfin.settings.get(), [])
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
   const display = useAsync(() => window.jellyfin.app.displayInfo(), [])
+  const native = useAsync(() => window.jellyfin.native.status(), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -367,6 +370,58 @@ export function SettingsScreen({
           </section>
 
           <section className="settings__section">
+            <h2 className="settings__title">Playback engine</h2>
+            <div className="tabs" data-focus-row>
+              <button
+                type="button"
+                className={`tab${current?.playerEngine === 'web' ? ' is-active' : ''}`}
+                data-focus
+                tabIndex={-1}
+                aria-pressed={current?.playerEngine === 'web'}
+                disabled={!current}
+                onClick={() => void update({ playerEngine: 'web' })}
+              >
+                Web (default)
+              </button>
+              <button
+                type="button"
+                className={`tab${current?.playerEngine === 'mpv' ? ' is-active' : ''}`}
+                data-focus
+                tabIndex={-1}
+                aria-pressed={current?.playerEngine === 'mpv'}
+                disabled={!current || !native.data?.available}
+                onClick={() => {
+                  void update({ playerEngine: 'mpv' })
+                  void window.jellyfin.native.prewarm()
+                }}
+              >
+                Native (mpv)
+              </button>
+            </div>
+            <p className="settings__hint">
+              Native playback is experimental. It is the only path that can show HDR on a TV in
+              SteamOS Game Mode, since Electron renders SDR; Game Mode and Steam Deck support are
+              still being validated. Web remains the default.
+            </p>
+            {native.data?.available ? (
+              <p className="settings__hint">
+                mpv {native.data.version ?? 'unknown version'} ·{' '}
+                {native.data.path ?? 'unknown path'} ·{' '}
+                {native.data.prewarmed ? 'prewarmed' : 'not prewarmed'}
+              </p>
+            ) : native.data ? (
+              <p className="settings__hint">
+                {native.data.reason ?? 'mpv is not available.'} This build may omit the bundled
+                engine; install io.mpv.Mpv with Flatpak or set JELLYFIN_MPV_PATH.
+              </p>
+            ) : native.error ? (
+              <p className="settings__hint">Could not check the native player: {native.error}</p>
+            ) : (
+              <p className="settings__hint">Checking the native player…</p>
+            )}
+          </section>
+
+          <section className="settings__section">
             <h2 className="settings__title">Display</h2>
             <div className="settings-row">
               <span className="settings-row__label">
@@ -559,6 +614,20 @@ export function SettingsScreen({
               {session.user?.name ?? 'No user'} on {session.server?.name ?? 'no server'}. Sign out
               is in the left menu.
             </p>
+          </section>
+
+          <section className="settings__section">
+            <h2 className="settings__title">About</h2>
+            <p className="settings__hint">
+              Jellyfin TV is an unofficial, MIT-licensed client. The bundled mpv engine is
+              GPLv2-or-later with an LGPL FFmpeg; its notices, sources and every licence text are
+              listed here.
+            </p>
+            <div className="tabs" data-focus-row>
+              <button type="button" className="tab" data-focus tabIndex={-1} onClick={onLicences}>
+                Licences and notices
+              </button>
+            </div>
           </section>
 
           {error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null}

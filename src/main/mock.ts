@@ -166,7 +166,8 @@ function settings(): Settings {
     hiddenHomeRows: [],
     hideWatchedRows: [],
     railLibraries: null,
-    hdrMode: 'auto'
+    hdrMode: 'auto',
+    playerEngine: 'web'
   }
 }
 
@@ -246,6 +247,28 @@ export function registerMockIpc(): void {
   ipcMain.handle('playback:stop', () => undefined)
   ipcMain.handle('playback:flush', () => undefined)
   ipcMain.handle('playback:captions', () => 'WEBVTT\n\n00:00.000 --> 00:05.000\nDemo subtitle\n')
+
+  const nativeAvailable = process.env['JELLYFIN_MOCK_NATIVE'] === '1'
+  ipcMain.handle('native:status', () => ({
+    available: nativeAvailable,
+    engine: currentSettings.playerEngine,
+    platform: process.platform === 'linux' ? 'linux' : 'other',
+    path: nativeAvailable ? 'mock' : null,
+    version: nativeAvailable ? 'mock' : null,
+    prewarmed: nativeAvailable,
+    playing: false,
+    reason: nativeAvailable ? null : 'mpv is not installed.'
+  }))
+  ipcMain.handle('native:prewarm', () => undefined)
+  ipcMain.handle('native:start', async () => {
+    // Without the env opt-in the mock must behave like a machine without mpv.
+    // With it, leave the handoff overlay up so it can be screenshotted.
+    if (!nativeAvailable) return { ok: false, reason: 'mpv is not installed.' }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    return { ok: true }
+  })
+  ipcMain.handle('native:stop', () => undefined)
+  ipcMain.on('native:uiReady', () => undefined)
 
   ipcMain.handle('settings:get', () => currentSettings)
   ipcMain.handle('settings:set', (_event, next: Partial<Settings>) => {

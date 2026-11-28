@@ -21,6 +21,12 @@ extraFiles:
   - from: licenses
     to: licenses
 
+# Native playback ships our own MIT Lua UI plus the mpv build produced by
+# packaging/mpv/build.sh. That build is GPLv2-or-later (mpv) with an LGPL FFmpeg;
+# its sources and build script are published with every release. Nothing here is
+# committed: a build without the binary falls back to Web playback. Native is
+# Linux-only, so the bundle is only packaged for Linux; see linux.extraResources.
+
 asar: true
 
 win:
@@ -41,6 +47,14 @@ linux:
   # come from desktopName in package.json, so window association works.
   syncDesktopName: true
   synopsis: Unofficial TV-first Jellyfin client
+  extraResources:
+    - from: resources/mpv
+      to: mpv
+      filter:
+        - jellyfin.lua
+        - mpv
+        - version.txt
+        - "lib/**/*"
   desktop:
     entry:
       Name: Jellyfin TV

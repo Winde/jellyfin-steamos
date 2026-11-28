@@ -8,6 +8,13 @@ coverage/
 *.tsbuildinfo
 *.log
 
+# Built mpv bundle: packaging/mpv/build.sh produces these and the AppImage ships
+# them. They are never committed; the release workflow rebuilds them from the
+# pinned sources in packaging/mpv/versions.env.
+resources/mpv/mpv
+resources/mpv/version.txt
+resources/mpv/lib/
+
 # Local files
 jellyfin.local.*
 .env

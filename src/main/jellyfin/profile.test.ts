@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { UNLIMITED_BITRATE } from '@shared/settings'
 import {
   buildDeviceProfile,
+  buildNativeDeviceProfile,
   DEFAULT_CAPABILITIES,
   msFromTicks,
+  nativeStreamUrl,
   normalizeServerUrl,
   resolveServerUrl,
   streamUrl,
@@ -92,6 +95,30 @@ describe('device profile', () => {
   })
 })
 
+describe('native mpv profile', () => {
+  it('advertises broad containers and codecs with no restrictive profiles', () => {
+    const profile = buildNativeDeviceProfile(UNLIMITED_BITRATE)
+    const video = profile.DirectPlayProfiles.find((item) => item.Type === 'Video')
+    expect(profile.Name).toContain('mpv')
+    expect(profile.MaxStreamingBitrate).toBe(UNLIMITED_BITRATE)
+    expect(profile.MaxStaticBitrate).toBeGreaterThanOrEqual(UNLIMITED_BITRATE)
+    expect(video?.Container).toContain('mkv')
+    expect(video?.Container).toContain('m2ts')
+    expect(video?.VideoCodec).toContain('hevc')
+    expect(video?.VideoCodec).toContain('av1')
+    expect(video?.AudioCodec).toContain('truehd')
+    expect(video?.AudioCodec).toContain('dts')
+    expect(profile.CodecProfiles).toEqual([])
+  })
+
+  it('never burns subtitles into the video', () => {
+    const profile = buildNativeDeviceProfile(UNLIMITED_BITRATE)
+    expect(profile.SubtitleProfiles.every((item) => item.Method !== 'Encode')).toBe(true)
+    expect(profile.SubtitleProfiles.find((item) => item.Format === 'srt')?.Method).toBe('External')
+    expect(profile.SubtitleProfiles.find((item) => item.Format === 'pgssub')?.Method).toBe('Embed')
+  })
+})
+
 describe('server helpers', () => {
   it('normalizes addresses and resolves relative URLs', () => {
     expect(normalizeServerUrl('media.local:8096/')).toBe('http://media.local:8096')
@@ -108,5 +135,27 @@ describe('server helpers', () => {
     expect(url).toContain('static=true')
     expect(url).toContain('mediaSourceId=src')
     expect(url).toContain('api_key=token')
+  })
+
+  it('removes the token from URLs handed to mpv', () => {
+    const url = nativeStreamUrl(
+      'http://media.local:8096/Videos/abc/stream?static=true&mediaSourceId=src&api_key=secret%20token'
+    )
+    expect(url).not.toContain('secret')
+    expect(url).not.toContain('api_key')
+    expect(url).toContain('static=true')
+    expect(url).toContain('mediaSourceId=src')
+    expect(nativeStreamUrl('not a url?api_key=secret&x=1')).toBe('not a url?x=1')
+  })
+
+  it('strips every token spelling the server may use', () => {
+    const url = nativeStreamUrl(
+      'http://media.local/stream?ApiKey=a&apikey=b&token=c&access_token=d&X-Emby-Token=e&mediaSourceId=src#t=10'
+    )
+    const params = new URL(url).searchParams
+    expect([...params.keys()]).toEqual(['mediaSourceId'])
+    expect(params.get('mediaSourceId')).toBe('src')
+    expect(new URL(url).hash).toBe('#t=10')
+    expect(nativeStreamUrl('http://x/stream?TOKEN=a&x=1')).toBe('http://x/stream?x=1')
   })
 })

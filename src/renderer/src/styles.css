@@ -1193,6 +1193,65 @@ button {
   min-width: 64px;
 }
 
+/* ---------------------------------------------------------------- native */
+
+.native-handoff {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background:
+    radial-gradient(1200px 600px at 18% -10%, rgba(0, 164, 220, 0.12), transparent 60%),
+    radial-gradient(900px 500px at 90% 0%, rgba(170, 92, 195, 0.08), transparent 55%),
+    var(--bg);
+  pointer-events: none;
+}
+
+.native-handoff__ring {
+  width: 38px;
+  height: 38px;
+  border-width: 3px;
+}
+
+.native-handoff__title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.native-handoff__badge {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.native-notice {
+  position: fixed;
+  top: 14px;
+  right: 20px;
+  z-index: 75;
+  max-width: min(460px, calc(100vw - 40px));
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(229, 72, 77, 0.4);
+  border-radius: 12px;
+  background: rgba(12, 15, 21, 0.94);
+  color: #ffc9ca;
+  font-size: 0.82rem;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
 /* ---------------------------------------------------------------- dialog */
 
 .dialog-backdrop {
@@ -1234,6 +1293,34 @@ button {
 
 .dialog--updates {
   width: min(720px, 92vw);
+}
+
+.dialog--licences {
+  width: min(980px, 94vw);
+}
+
+.dialog__licences {
+  max-height: 58vh;
+  overflow-y: auto;
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(8, 9, 12, 0.55);
+  outline: none;
+  scrollbar-width: thin;
+}
+
+.dialog__licences.is-focused {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.dialog__licences pre {
+  margin: 0;
+  color: #c6cbd6;
+  font: 0.86rem/1.55 ui-monospace, 'DejaVu Sans Mono', monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .dialog__notes {

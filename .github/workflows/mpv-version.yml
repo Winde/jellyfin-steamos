@@ -1,0 +1,29 @@
+name: Bundled mpv
+
+# Is the mpv pinned in packaging/mpv/versions.env still the latest upstream?
+# The weekly run fails when a pin is behind, which is the reminder to bump it;
+# a pull request that changes the pins is checked immediately.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/mpv/**
+      - .github/workflows/mpv-version.yml
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    name: Latest upstream
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - run: node packaging/mpv/versions.mjs check

@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { IpcRendererEvent } from 'electron'
 import type {
   BrowseSort,
   JellyfinApi,
+  NativeClosedEvent,
+  NativePlaybackOptions,
   PlaybackOptions,
   ProgressReport,
   Settings,
@@ -48,13 +51,27 @@ const api: JellyfinApi = {
     flush: () => ipcRenderer.invoke('playback:flush'),
     captions: (url: string) => ipcRenderer.invoke('playback:captions', url)
   },
+  native: {
+    status: () => ipcRenderer.invoke('native:status'),
+    prewarm: () => ipcRenderer.invoke('native:prewarm'),
+    start: (itemId: string, options?: NativePlaybackOptions) =>
+      ipcRenderer.invoke('native:start', itemId, options),
+    stop: () => ipcRenderer.invoke('native:stop'),
+    onClosed: (listener: (event: NativeClosedEvent) => void) => {
+      const handler = (_event: IpcRendererEvent, event: NativeClosedEvent): void => listener(event)
+      ipcRenderer.on('native:closed', handler)
+      return () => ipcRenderer.removeListener('native:closed', handler)
+    },
+    uiReady: () => ipcRenderer.send('native:uiReady')
+  },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
     platform: () => ipcRenderer.invoke('app:platform'),
     quit: () => ipcRenderer.invoke('app:quit'),
     toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
     initialItem: () => ipcRenderer.invoke('app:initialItem'),
-    displayInfo: () => ipcRenderer.invoke('app:displayInfo')
+    displayInfo: () => ipcRenderer.invoke('app:displayInfo'),
+    licences: () => ipcRenderer.invoke('app:licences')
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),

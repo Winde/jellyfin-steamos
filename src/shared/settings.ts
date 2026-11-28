@@ -1,4 +1,4 @@
-import type { HdrMode, SubtitleLanguagePreference } from './types'
+import type { HdrMode, PlayerEngine, SubtitleLanguagePreference } from './types'
 
 export const DEFAULT_HOME_ORDER = [
   'continue',
@@ -214,6 +214,10 @@ export function normalizeHdrMode(value: unknown, legacyEnabled?: unknown): HdrMo
   if (value === 'auto' || value === 'force' || value === 'off') return value
   if (legacyEnabled === false) return 'off'
   return 'auto'
+}
+
+export function normalizePlayerEngine(value: unknown): PlayerEngine {
+  return value === 'mpv' ? 'mpv' : 'web'
 }
 
 /**

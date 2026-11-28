@@ -2,7 +2,7 @@ import { app, BrowserWindow, powerMonitor, screen } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { client, registerIpc } from './ipc'
+import { client, nativePlayer, registerIpc } from './ipc'
 import { pageZoom } from './window-scale'
 
 const isDev = !app.isPackaged
@@ -63,7 +63,9 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Native handoff hides this window; its timers and IPC must keep running.
+      backgroundThrottling: false
     }
   })
 
@@ -146,7 +148,13 @@ if (!app.requestSingleInstanceLock()) {
       const deadline = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, QUIT_FLUSH_WAIT)
       })
-      void Promise.race([client.flushProgress().catch(() => {}), deadline]).finally(() => {
+      void Promise.race([
+        Promise.all([
+          client.flushProgress().catch(() => {}),
+          nativePlayer.dispose().catch(() => {})
+        ]),
+        deadline
+      ]).finally(() => {
         clearTimeout(timer)
         app.quit()
       })

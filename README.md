@@ -4,8 +4,9 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.4.0.** A working movie/TV client: connect to a server, browse, search,
-play, resume, choose subtitles/audio/quality, favourite and mark watched.
+**Status: 0.5.0.** A working movie/TV client: connect to a server, browse, search,
+play, resume, choose subtitles/audio/quality, favourite and mark watched. An
+optional native mpv engine adds HDR direct play on SteamOS.
 
 ## Run it
 
@@ -27,6 +28,10 @@ npm run test:live  # read-only smoke check; needs JELLYFIN_URL and credentials
 npm run build:win  # Windows installer/portable
 npm run build:linux
 ```
+
+`build:linux` first builds the bundled mpv (podman or docker, pinned sources in
+`packaging/mpv/versions.env`, cached after the first run), then packages the
+AppImage. `npm run mpv:check` compares the pin with upstream.
 
 ### Demo mode
 
@@ -68,7 +73,26 @@ controller layout, updates and troubleshooting.
 Once installed, **Check for updates** at the foot of the left rail downloads and
 verifies a new AppImage and asks you to reopen the app from Steam.
 
-## What works in 0.4.0
+## Native mpv playback (experimental)
+
+An optional Linux-only engine plays the original file in a native mpv window,
+the only path this app has for HDR through gamescope in SteamOS Game Mode. Web
+is still the default and the fallback.
+
+mpv is bundled in the released AppImage, so there is nothing to install. A
+development or custom build without the bundle falls back to `mpv` on `PATH`
+or the Flatpak build:
+
+```sh
+flatpak install flathub io.mpv.Mpv
+```
+
+Then choose **Settings → Playback engine → Native (mpv)**. The button stays
+disabled when no mpv is found. Steam Deck/TV HDR acceptance is not complete
+yet; see [docs/native-player.md](docs/native-player.md) for controls, HDR,
+prewarm, security and current limits.
+
+## What works in 0.5.0
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,
@@ -82,6 +106,10 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Player: direct play, HLS transcode through hls.js, resume, progress reporting,
   paused scrub, subtitles (external VTT, image subtitles burned in), audio track,
   quality (4–120 Mbps or no limit), speed and Up Next autoplay.
+- Optional native mpv engine for SteamOS Game Mode: DirectPlay in a fullscreen
+  mpv window with HDR passthrough, controller-friendly on-screen controls and
+  the same resume and progress reporting. Web stays the default and the Linux
+  AppImage bundles mpv.
 - Direct play for MP4 and MKV when the runtime probe supports them; fMP4 HLS
   remux for HEVC/AV1/VP9; codec, level and HDR-aware device profile. The player
   reports Direct play, Direct stream and Transcode separately.
@@ -169,6 +197,8 @@ documented exception is the media URL itself, which Chromium needs to play.
 - [docs/jellyfin-api.md](docs/jellyfin-api.md) — endpoints and playback contract.
 - [docs/install-steamos.md](docs/install-steamos.md) — AppImage, Steam shortcut,
   controller layout and updates.
+- [docs/native-player.md](docs/native-player.md) — optional native mpv engine,
+  HDR, controls and troubleshooting.
 - [docs/releasing.md](docs/releasing.md) — tags, artifacts and release notes.
 
 ## Legal
@@ -177,6 +207,8 @@ Unofficial and unaffiliated with the Jellyfin project. Jellyfin is a trademark
 of the Jellyfin project. The app bundles no Jellyfin artwork or media and loads
 everything from the user's own server at runtime.
 
-MIT for this project's own code. See [LICENSE](LICENSE),
-[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) and
+MIT for this project's own code. The Linux AppImage bundles an mpv build under
+GPLv2-or-later; its exact sources and build recipe are attached to every
+release, and the app can show every licence text under **Settings → About**.
+See [LICENSE](LICENSE), [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) and
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

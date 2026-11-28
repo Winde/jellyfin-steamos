@@ -64,6 +64,27 @@ The first launch discovers Jellyfin servers on the LAN (UDP 7359) and offers
 Quick Connect or a username and password. On a Steam Machine or Deck, `STEAM` +
 `X` opens the on-screen keyboard for text fields.
 
+## Native mpv playback (optional)
+
+The default Web player runs inside Electron and cannot present HDR in Game
+Mode. Native playback hands the file to a fullscreen mpv process instead. It is
+experimental and Linux-only.
+
+1. Nothing to install: the AppImage carries its own pinned mpv build. A
+   development or stripped build without it can still use a Flatpak mpv
+   (`flatpak install flathub io.mpv.Mpv`) or `JELLYFIN_MPV_PATH`.
+2. Open **Settings → Playback engine** and choose **Native (mpv)**. The status
+   line should show the mpv version; if the button is disabled, no mpv was
+   found.
+3. Keep the shortcut's **Gamepad** template. The bundled build includes SDL2
+   gamepad support; on an external build without it, map the pad to keyboard
+   keys in Steam Input. Keyboard and pad bindings are in
+   [native-player.md](native-player.md#controls).
+
+Real HDR in Game Mode and Deck/TV acceptance are still being validated: the
+TV's HDR indicator is the proof, not a badge in the app. Choose **Web** to
+return to the old engine at any time.
+
 ## Updates
 
 Jellyfin TV updates itself: **Check for updates** at the foot of the left rail

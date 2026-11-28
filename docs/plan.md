@@ -570,6 +570,19 @@ Mitigations, in order:
    mpv engine can be added later for native container/codec playback without
    touching the screens.
 
+### 7.9 Native mpv engine (experimental, optional)
+
+Native playback now exists as an opt-in Linux engine: Electron negotiates
+DirectPlay, hands the original URL to one mpv process over JSON IPC, and hides
+while mpv owns the window. It is the HDR path for SteamOS Game Mode, since
+Electron's X11 surface is SDR. Web remains the default and the fallback; the
+engine refuses a transcode. HDR in Game Mode, gamepad delivery under gamescope
+and the Deck/TV acceptance run remain a gate, so this is not a shipped default.
+The Linux AppImage bundles a pinned mpv build with its libraries
+(`packaging/mpv/`, sources attached to each release), so the engine is present
+after install; `THIRD-PARTY-NOTICES.md` records the licence obligations.
+See [native-player.md](native-player.md).
+
 ## 8. Data model
 
 Shared types in `src/shared/types.ts`, close to Beacon's:

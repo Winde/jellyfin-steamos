@@ -1,0 +1,53 @@
+Bundled mpv and its libraries
+=============================
+
+The Linux AppImage ships mpv in resources/mpv/mpv. The binary is built by
+packaging/mpv/ from the sources pinned in packaging/mpv/versions.env; the
+exact versions, build configuration and container image are recorded in
+resources/mpv/version.txt inside the package.
+
+Statically linked into that one executable:
+
+| Component   | Licence                                              | Upstream                                    |
+|-------------|------------------------------------------------------|---------------------------------------------|
+| mpv         | GPL-2.0-or-later                                     | https://github.com/mpv-player/mpv           |
+| FFmpeg      | LGPL-2.1-or-later (built without --enable-gpl)       | https://ffmpeg.org/                         |
+| libplacebo  | LGPL-2.1-or-later                                    | https://github.com/haasn/libplacebo         |
+| libass      | ISC                                                  | https://github.com/libass/libass            |
+| libunibreak | zlib                                                 | https://github.com/adah1972/libunibreak     |
+| glslang     | BSD-3-Clause and Apache-2.0                          | https://github.com/KhronosGroup/glslang     |
+| SPIRV-Tools | Apache-2.0                                           | https://github.com/KhronosGroup/SPIRV-Tools |
+| fast_float  | Apache-2.0 or MIT or BSL-1.0                         | https://github.com/fastfloat/fast_float     |
+| LuaJIT      | MIT                                                  | https://luajit.org/                         |
+| SDL2        | zlib                                                 | https://libsdl.org/                         |
+| libXpresent | MIT                                                  | https://gitlab.freedesktop.org/xorg/lib/libxpresent |
+| libstdc++   | GPL-3.0-or-later with GCC Runtime Library Exception 3.1 | https://gcc.gnu.org/                    |
+
+"The complete corresponding source" means the exact sources of mpv, FFmpeg,
+libplacebo, libass and fast_float attached to the same release as the
+AppImage, verified against the pinned SHA256, plus mpv-build-recipe.zip with
+the build script and container recipe. The permissive components listed above
+do not require their source to be distributed; the copyleft ones are covered
+by those tarballs, which are enough to rebuild and relink the executable.
+
+The full texts are in this directory: GPL-2.0.txt (mpv), LGPL-2.1.txt (FFmpeg,
+libplacebo), Apache-2.0.txt (SPIRV-Tools, fast_float, parts of glslang),
+GPL-3.0.txt and GCC-exception-3.1.txt (libstdc++), plus libass.txt,
+libunibreak.txt, glslang.txt, luajit.txt, sdl2.txt and xpresent.txt.
+
+Host libraries
+--------------
+
+The executable also uses these libraries from the operating system. They are
+not redistributed in the AppImage: glibc, libm, libdl, libpthread, libgcc_s,
+zlib, fontconfig, FreeType, HarfBuzz, FriBidi, Expat, GnuTLS, libva (with
+libva-drm and libva-x11), libdrm, libgbm, the Vulkan loader, the Wayland client
+libraries, the X11/Xext/Xcursor/Xinerama/Xi/Xrandr/Xss/Xxf86vm libraries,
+xkbcommon, PulseAudio, ALSA and their transitive dependencies. The
+repository includes the licence texts for the font stack for completeness, but
+those libraries, the fonts, the GPU drivers, the Vulkan ICDs and the audio
+server come with the host distribution.
+
+mpv is a separate process driven over a JSON IPC socket. The application does
+not link libmpv or include mpv code, so Jellyfin TV's own MIT-licensed code is
+not a derivative work of mpv.

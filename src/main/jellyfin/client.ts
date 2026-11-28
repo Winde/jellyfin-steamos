@@ -29,15 +29,22 @@ import { hdrAllowedFor, hdrDisplayFrom } from '../display'
 import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
-import { normalizeHiddenRows, normalizeHideWatchedRows, normalizeHomeOrder } from '@shared/settings'
+import {
+  normalizeHiddenRows,
+  normalizeHideWatchedRows,
+  normalizeHomeOrder,
+  UNLIMITED_BITRATE
+} from '@shared/settings'
 import { authHeader } from './auth'
 import { filterHomeRows } from './home-rows'
 import { pickAudioTrack, pickSubtitleTrack } from './language'
 import { playMethodFor } from './playback'
 import {
   buildDeviceProfile,
+  buildNativeDeviceProfile,
   isTextSubtitle,
   msFromTicks,
+  nativeStreamUrl,
   normalizeServerUrl,
   resolveServerUrl,
   streamUrl,
@@ -679,7 +686,8 @@ export class JellyfinClient {
     const item = await this.getItem(itemId)
     if (!item) return null
     const settings = this.options.settings.get()
-    const maxBitrate = options.maxBitrate ?? settings.maxBitrate
+    const native = options.engine === 'mpv'
+    const maxBitrate = native ? UNLIMITED_BITRATE : options.maxBitrate ?? settings.maxBitrate
     const resumeAt = options.startAtMs ?? msFromTicks(item.UserData?.PlaybackPositionTicks)
     const itemStreams = item.MediaStreams ?? []
     const requestedAudio =
@@ -693,10 +701,14 @@ export class JellyfinClient {
       const preferred = pickSubtitleTrack(itemStreams, settings.preferredSubtitleLanguages)
       requestedSubtitle = preferred === undefined ? undefined : preferred?.Index ?? null
     }
+    // mpv owns the HDR-capable Vulkan window, so it is not gated by the
+    // Chromium display signal or the renderer's HDR setting.
     const detectedHdr =
       hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr)
-    const hdrAllowed = hdrAllowedFor(settings.hdrMode, detectedHdr)
-    const profile = buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed)
+    const hdrAllowed = native ? true : hdrAllowedFor(settings.hdrMode, detectedHdr)
+    const profile = native
+      ? buildNativeDeviceProfile(maxBitrate)
+      : buildDeviceProfile(options.capabilities, maxBitrate, hdrAllowed)
     const body = {
       UserId: session.userId,
       StartTimeTicks: ticks(resumeAt),
@@ -851,17 +863,33 @@ export class JellyfinClient {
     this.progress.add({ kind: 'progress', report })
   }
 
-  async stopPlayback(report: StopReport): Promise<void> {
+  async stopPlayback(
+    report: StopReport,
+    options: { refresh?: boolean; flush?: boolean } = {}
+  ): Promise<void> {
     this.ensureQueue()
     this.progress.add({ kind: 'stop', report })
-    await this.progress.flush()
-    this.options.homeStore.clear()
-    this.options.onDataChanged?.()
+    // Native return does not wait for the network or clear catalog caches. The
+    // queue persists the stop and retries in the background.
+    if (options.flush !== false) await this.progress.flush()
+    if (options.refresh !== false) {
+      this.options.homeStore.clear()
+      this.options.onDataChanged?.()
+    }
   }
 
   async flushProgress(): Promise<void> {
     this.ensureQueue()
     await this.progress.flush()
+  }
+
+  nativeAuthHeader(): string | null {
+    const session = this.options.session.read()
+    return session ? authHeader(session.deviceId, session.token) : null
+  }
+
+  nativeStreamUrl(playbackUrl: string): string {
+    return nativeStreamUrl(playbackUrl)
   }
 
   async captions(url: string): Promise<string> {

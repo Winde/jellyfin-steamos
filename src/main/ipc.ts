@@ -1,11 +1,21 @@
 import { app, BrowserWindow, ipcMain, net, screen } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BrowseSort, PlaybackOptions, ProgressReport, Settings, StopReport } from '@shared/types'
+import type {
+  BrowseSort,
+  NativePlaybackOptions,
+  PlaybackOptions,
+  ProgressReport,
+  Settings,
+  StopReport
+} from '@shared/types'
 import { HomeStore, PageStore } from './cache'
 import { hdrDisplayFrom } from './display'
 import { JellyfinEvents } from './jellyfin/events'
 import { JellyfinClient } from './jellyfin/client'
+import { licencesRoot, readLicences } from './licenses'
 import { registerMockIpc } from './mock'
+import { normalizePrewarmMode, NativePlayer } from './player/native'
 import { SessionStore } from './session'
 import { SettingsStore } from './settings'
 import { currentAppImage, relaunchArgs, Updater } from './updates'
@@ -26,6 +36,25 @@ export const client = new JellyfinClient({
   homeStore,
   pageStore,
   progressPath: join(userData(), 'progress-queue.json')
+})
+
+const runtimeRoot = process.env['XDG_RUNTIME_DIR'] || app.getPath('temp')
+const nativeScriptPath = (() => {
+  const path = app.isPackaged
+    ? join(process.resourcesPath, 'mpv', 'jellyfin.lua')
+    : join(app.getAppPath(), 'resources', 'mpv', 'jellyfin.lua')
+  return existsSync(path) ? path : null
+})()
+
+export const nativePlayer = new NativePlayer({
+  client,
+  settings: settingsStore,
+  getWindow: () => BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ?? null,
+  socketDir: join(runtimeRoot, 'jellyfin-tv'),
+  debug: process.env['JELLYFIN_DEBUG_NATIVE'] === '1',
+  prewarmMode: normalizePrewarmMode(process.env['JELLYFIN_MPV_PREWARM']),
+  minimizeWindow: process.env['JELLYFIN_MPV_WINDOW_MINIMIZED'] !== '0',
+  scriptPath: nativeScriptPath
 })
 
 const events = new JellyfinEvents({
@@ -89,6 +118,11 @@ export function registerIpc(): void {
       chromium: process.versions.chrome
     }
   })
+
+  // The licence viewer is not a server feature, so it also works in mock mode.
+  ipcMain.handle('app:licences', () =>
+    readLicences(licencesRoot(app.isPackaged, process.resourcesPath, app.getAppPath()))
+  )
 
   if (!app.isPackaged && process.env['JELLYFIN_MOCK'] === '1') {
     registerMockIpc()
@@ -154,6 +188,16 @@ export function registerIpc(): void {
   ipcMain.handle('playback:stop', (_event, report: StopReport) => client.stopPlayback(report))
   ipcMain.handle('playback:flush', () => client.flushProgress())
   ipcMain.handle('playback:captions', (_event, url: string) => client.captions(url))
+
+  ipcMain.handle('native:status', () => nativePlayer.status())
+  ipcMain.handle('native:prewarm', () => nativePlayer.prewarm())
+  ipcMain.handle(
+    'native:start',
+    (_event, itemId: string, options?: NativePlaybackOptions) =>
+      nativePlayer.start(itemId, options)
+  )
+  ipcMain.handle('native:stop', () => nativePlayer.stop())
+  ipcMain.on('native:uiReady', () => nativePlayer.uiReady())
 
   ipcMain.handle('settings:get', () => client.getSettings())
   ipcMain.handle('settings:set', (_event, next: Partial<Settings>) => client.setSettings(next))

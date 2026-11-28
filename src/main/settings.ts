@@ -9,6 +9,7 @@ import {
   normalizeHideWatchedRows,
   normalizeHomeOrder,
   normalizeLanguagePreferences,
+  normalizePlayerEngine,
   normalizeSubtitlePreferences
 } from '@shared/settings'
 
@@ -27,7 +28,8 @@ const DEFAULTS: Settings = {
   hiddenHomeRows: [],
   hideWatchedRows: [],
   railLibraries: null,
-  hdrMode: 'auto'
+  hdrMode: 'auto',
+  playerEngine: 'web'
 }
 
 export class SettingsStore {
@@ -66,7 +68,8 @@ export class SettingsStore {
           : raw.railLibraries === null
             ? null
             : null,
-        hdrMode: normalizeHdrMode(raw.hdrMode, raw.hdrEnabled)
+        hdrMode: normalizeHdrMode(raw.hdrMode, raw.hdrEnabled),
+        playerEngine: normalizePlayerEngine(raw.playerEngine)
       }
     } catch {
       this.cached = { ...DEFAULTS, homeOrder: [...DEFAULT_HOME_ORDER] }
@@ -80,6 +83,7 @@ export class SettingsStore {
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
     merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
     merged.hdrMode = normalizeHdrMode(merged.hdrMode)
+    merged.playerEngine = normalizePlayerEngine(merged.playerEngine)
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)
     merged.preferredSubtitleLanguages = normalizeSubtitlePreferences(
       merged.preferredSubtitleLanguages

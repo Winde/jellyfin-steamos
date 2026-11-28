@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ItemDetail, JellyfinApi, NativeClosedEvent, Settings } from '@shared/types'
+import App from './App'
+import { clearDetailCache } from './screens/Detail'
+
+const card = {
+  kind: 'movie' as const,
+  id: 'movie-1',
+  title: 'First Light',
+  image: null,
+  shape: 'poster' as const
+}
+const home = { rows: [{ id: 'recent', title: 'Recent', shape: 'poster' as const, items: [card] }] }
+const detail: ItemDetail = {
+  id: 'movie-1',
+  kind: 'movie',
+  title: 'First Light',
+  overview: '',
+  year: 2020,
+  minutes: 90,
+  rating: null,
+  genres: [],
+  image: null,
+  image2x: null,
+  favourite: false,
+  watched: false,
+  resumeAt: 0,
+  playItemId: 'movie-1',
+  series: null,
+  seasonIndex: null,
+  episodeIndex: null,
+  seasons: [],
+  people: [],
+  similar: [],
+  collection: null,
+  rows: []
+}
+
+let closed: ((event: NativeClosedEvent) => void) | null = null
+let start: ReturnType<typeof vi.fn>
+let uiReady: ReturnType<typeof vi.fn>
+let quit: ReturnType<typeof vi.fn>
+let homeFetch: ReturnType<typeof vi.fn>
+let settings: Settings
+
+function mountApp(): void {
+  window.jellyfin = {
+    auth: {
+      session: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
+      status: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
+      storage: async () => 'keyring',
+      signIn: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
+      quickConnectStart: async () => ({ code: '', secret: '' }),
+      quickConnectPoll: async () => null,
+      quickConnectCancel: async () => undefined,
+      signOut: async () => undefined,
+      servers: async () => [],
+      addServer: async () => ({ url: '', name: '', version: '', id: '' }),
+      discover: async () => []
+    },
+    catalog: {
+      home: homeFetch,
+      cachedHome: async () => home,
+      browse: async () => ({ libraries: [] }),
+      browseLibrary: async () => ({ library: null, sort: 'newest', items: [], total: 0, start: 0 }),
+      favourites: async () => [],
+      item: async () => detail,
+      cachedItem: async () => null,
+      search: async () => ({ movies: [], series: [], episodes: [], collections: [] })
+    },
+    favourites: { toggle: async (_id: string, on: boolean) => on },
+    watch: { mark: async (_id: string, on: boolean) => on },
+    playback: {
+      open: async () => null,
+      start: async () => undefined,
+      progress: async () => undefined,
+      stop: async () => undefined,
+      flush: async () => undefined,
+      captions: async () => ''
+    },
+    native: {
+      status: async () => ({
+        available: true,
+        engine: settings.playerEngine,
+        platform: 'linux',
+        path: '/usr/bin/mpv',
+        version: '0.38',
+        prewarmed: false,
+        playing: false,
+        reason: null
+      }),
+      prewarm: async () => undefined,
+      start,
+      stop: async () => undefined,
+      onClosed: (listener: (event: NativeClosedEvent) => void) => {
+        closed = listener
+        return () => {
+          closed = null
+        }
+      },
+      uiReady
+    },
+    app: {
+      version: async () => '0.4.0',
+      platform: async () => 'linux',
+      quit,
+      toggleFullscreen: () => undefined,
+      initialItem: async () => null,
+      displayInfo: async () => ({
+        hdr: false,
+        colorDepth: 24,
+        depthPerComponent: 8,
+        colorSpace: 'srgb',
+        summary: 'SDR'
+      })
+    },
+    settings: {
+      get: async () => settings,
+      set: async (next: Partial<Settings>) => {
+        settings = { ...settings, ...next }
+        return settings
+      }
+    },
+    content: { onChanged: () => () => undefined },
+    updates: {
+      check: async () => ({ current: '0.4.0', latest: '0.4.0', available: false, canInstall: false }),
+      notes: async () => [],
+      install: async () => undefined
+    }
+  } as unknown as JellyfinApi
+}
+
+async function openFirstItem(): Promise<HTMLElement> {
+  render(<App />)
+  const title = await screen.findByText('First Light')
+  fireEvent.click(title)
+  return screen.findByTestId('play')
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+  clearDetailCache()
+  closed = null
+  settings = {
+    maxBitrate: 120_000_000,
+    autoplayNext: true,
+    preferredAudioLanguages: [],
+    preferredSubtitleLanguages: [],
+    homeOrder: [],
+    hiddenHomeRows: [],
+    hideWatchedRows: [],
+    railLibraries: null,
+    hdrMode: 'auto',
+    playerEngine: 'mpv'
+  }
+  start = vi.fn(async () => ({ ok: true }))
+  uiReady = vi.fn()
+  quit = vi.fn()
+  homeFetch = vi.fn(async () => home)
+  window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia
+  Element.prototype.scrollIntoView = vi.fn()
+  HTMLMediaElement.prototype.pause = vi.fn()
+  HTMLMediaElement.prototype.load = vi.fn()
+  HTMLElement.prototype.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 100, bottom: 50, width: 100, height: 50, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+  globalThis.requestAnimationFrame = vi.fn(() => 0) as unknown as typeof requestAnimationFrame
+  globalThis.cancelAnimationFrame = vi.fn() as unknown as typeof cancelAnimationFrame
+  mountApp()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('native handoff', () => {
+  it('restores focus without reloading and ignores the held Back for the grace period', async () => {
+    const play = await openFirstItem()
+    expect(document.activeElement).toBe(play)
+    expect(homeFetch).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(play)
+    await waitFor(() => expect(start).toHaveBeenCalledWith('movie-1', { startAtMs: undefined }))
+    expect(screen.getByText('Starting native player')).toBeTruthy()
+    expect(uiReady).not.toHaveBeenCalled()
+
+    const itemRoute = play.closest('.route') as HTMLElement
+    act(() => closed!({ positionMs: 0, failed: false }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(itemRoute.style.display).not.toBe('none')
+    await waitFor(() => expect(uiReady).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Starting native player')).toBeNull()
+    expect(document.activeElement).toBe(play)
+    expect(homeFetch).toHaveBeenCalledTimes(1)
+
+    await new Promise((resolve) => setTimeout(resolve, 380))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('play')).toBeNull())
+    expect(quit).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the Web player with a short notice when mpv refuses', async () => {
+    start.mockResolvedValue({ ok: false, reason: 'mpv is not installed.' })
+    const play = await openFirstItem()
+
+    fireEvent.click(play)
+    await waitFor(() =>
+      expect(screen.getByText('mpv is not installed. Using the Web player.')).toBeTruthy()
+    )
+    expect(screen.queryByText('Starting native player')).toBeNull()
+    expect(uiReady).not.toHaveBeenCalled()
+  })
+})

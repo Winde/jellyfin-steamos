@@ -30,7 +30,7 @@ download or reach an app's update check.
 | Platform | Artifacts |
 |---|---|
 | Linux x64 | `Jellyfin-TV-<version>-x86_64.AppImage`, `install.sh`, `steam-art.zip` |
-| all | `SHA256SUMS.txt` |
+| all | `SHA256SUMS.txt`, the pinned mpv sources (`mpv-*.tar.gz`, `libplacebo-*.tar.gz`, `libass-*.tar.gz`, `ffmpeg-*.tar.xz`, `fast_float-*.tar.gz`) and `mpv-build-recipe.zip` |
 
 The AppImage is the runnable artifact. `install.sh` downloads it, verifies the
 checksum, installs it under `~/Applications` and adds the Steam shortcut;
@@ -38,9 +38,32 @@ checksum, installs it under `~/Applications` and adds the Steam shortcut;
 names, so `releases/latest/download/install.sh` always points at the newest
 release; the script resolves the tag itself.
 
-The AppImage is self-contained and runs on SteamOS and other glibc-based
-distributions; FUSE 2 is its only system dependency (SteamOS has it, and
-`--appimage-extract-and-run` works without it).
+The AppImage carries Electron, the app and mpv. Web playback needs nothing
+beyond FUSE 2 (SteamOS has it, and `--appimage-extract-and-run` works without
+it). Native playback also uses the host's desktop graphics, font and audio
+libraries (Vulkan/VAAPI, X11 or Wayland, fontconfig, PulseAudio/ALSA); SteamOS
+and desktop distributions provide them, and
+[packaging/mpv/README.md](../packaging/mpv/README.md) lists the exact set.
+
+## The bundled mpv
+
+The AppImage carries a pinned mpv build, so users do not install one. Only
+`packaging/mpv/versions.env` decides which versions go in; the build verifies
+every tarball's SHA256 and never reads upstream.
+
+- `npm run mpv:check` — compare the pins with upstream. The **Bundled mpv**
+  workflow checks pull requests that touch `packaging/mpv/` and fails the
+  Monday schedule when a pin is behind, which is the prompt to bump it.
+- `npm run mpv:update` — move the pins to the latest releases and download the
+  tarballs to record their hashes. Add `--build` to rebuild afterwards.
+- `npm run mpv:build` — build the bundle locally (podman or docker); it is a
+  no-op when the pinned version is already built. `npm run build:linux` calls
+  it first.
+
+The release workflow caches the built bundle by the hash of `versions.env`, and
+attaches the exact sources plus `packaging/mpv/` to the release. That attachment
+is the GPL source offer: do not publish an AppImage without it, and do not
+hand-edit a version without its URL and hash.
 
 ## Writing the notes
 

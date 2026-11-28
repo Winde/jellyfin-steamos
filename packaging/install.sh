@@ -66,6 +66,11 @@ controller_hint() {
   say "  so the app receives the controller's buttons."
 }
 
+# The released AppImage bundles mpv; this script never installs anything.
+native_hint() {
+  say "Optional native playback is included in the AppImage (a development build can use Flatpak mpv)."
+}
+
 usage() {
   cat <<'EOF'
 Usage: install.sh [options]
@@ -271,6 +276,7 @@ if [ -z "$shortcut_path" ]; then
   say "The shortcut was not found."
   say "Add it in Steam (Games -> Add a Non-Steam Game), then run this script again to apply artwork."
   controller_hint
+  native_hint
   exit 0
 fi
 
@@ -281,6 +287,7 @@ else
   say "Found the Steam shortcut"
 fi
 controller_hint
+native_hint
 appid=""
 if command -v python3 >/dev/null 2>&1; then
   appid="$(python3 - "$shortcut_path" "$DESKTOP" "$APPIMAGE" <<'PY'

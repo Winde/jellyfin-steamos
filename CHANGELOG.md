@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.0
+
+- Added an experimental native playback engine. Electron negotiates DirectPlay
+  and hands the original file to one prewarmed mpv process in its own
+  fullscreen window, with a small Lua UI, keyboard and SDL2 gamepad controls,
+  audio/subtitle track menus, resume and progress reporting. Web remains the
+  default and the fallback.
+- Added Settings → **Playback engine** with mpv discovery
+  (`JELLYFIN_MPV_PATH`, bundled path, `PATH`, Flatpak `io.mpv.Mpv`) and a status
+  line; the Native option is disabled when no mpv is found.
+- Native playback strips the token from stream URLs, sets the Authorization
+  header over IPC before loading, and keeps the socket directory `0700`.
+- The native OSD now mirrors the Web player's control bar: back, play/pause,
+  subtitles, audio and speed, navigated with a d-pad and activated with A.
+  It is drawn at the window size with vector icons and a smooth scrim, Esc/B
+  closes the menu, then the bar, then playback, moving the mouse reveals it,
+  and clicking the video pauses or resumes.
+- Native handoff hides the Electron window instead of destroying it, restores
+  it after a renderer ack, and does not refresh content or clear caches on
+  return.
+- Added unit tests for mpv discovery/arguments, JSON IPC, DirectPlay-only start,
+  idempotent close and window restore, track index mapping, token stripping, the
+  native device profile, settings and the renderer handoff/fallback.
+- `resources/mpv/jellyfin.lua` ships as an extra resource. The AppImage now
+  bundles a pinned mpv build (`packaging/mpv/`, mpv 0.42 + LGPL FFmpeg +
+  libplacebo + libass + LuaJIT + SDL2), so native playback needs nothing
+  installed; the sources and build recipe are attached to each release.
+- Added **Settings → About → Licences and notices**, which shows the
+  third-party notices and every licence text, scrollable with the d-pad. Web
+  playback does not need mpv. See [docs/native-player.md](docs/native-player.md).
+
 ## 0.4.0
 
 - Added live content updates over Jellyfin's WebSocket. A completed library

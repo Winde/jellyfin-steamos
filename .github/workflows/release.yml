@@ -158,6 +158,21 @@ jobs:
 
       - run: npm ci
 
+      # The AppImage ships mpv. Cache the built bundle by pin file so ordinary
+      # releases do not rebuild it; a pin bump misses the cache and rebuilds.
+      - name: Restore the bundled mpv
+        uses: actions/cache@v4
+        with:
+          path: |
+            resources/mpv/mpv
+            resources/mpv/lib
+            resources/mpv/version.txt
+          key: mpv-${{ runner.os }}-${{ hashFiles('packaging/mpv/versions.env', 'packaging/mpv/build.sh', 'packaging/mpv/container-build.sh', 'packaging/mpv/Dockerfile') }}
+
+      - name: Build the bundled mpv
+        timeout-minutes: 75
+        run: bash packaging/mpv/build.sh
+
       - run: npm run build
 
       - name: Package
@@ -168,6 +183,16 @@ jobs:
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           test -f "release/Jellyfin-TV-${version}-x86_64.AppImage"
+
+      - name: Check the AppImage carries a runnable mpv
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          "release/Jellyfin-TV-${version}-x86_64.AppImage" --appimage-extract >/dev/null
+          test -x squashfs-root/resources/mpv/mpv
+          squashfs-root/resources/mpv/mpv --version
+          squashfs-root/resources/mpv/mpv --list-options | grep -q -- '--input-gamepad'
+          grep -q '^mpv=' squashfs-root/resources/mpv/version.txt
 
       - name: Package installer and artwork
         run: |
@@ -192,9 +217,45 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  sources:
+    name: mpv sources
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # GPLv2 section 3: the release that ships mpv carries the exact sources
+      # of mpv and its libraries, plus the recipe that builds them.
+      - name: Fetch the pinned sources
+        run: |
+          set -euo pipefail
+          set -a
+          . packaging/mpv/versions.env
+          set +a
+          mkdir -p sources
+          fetch() {
+            curl -fL --retry 3 --max-time 300 -o "$1" "$2"
+            echo "$3  $1" | sha256sum -c -
+          }
+          fetch "sources/mpv-${MPV_VERSION}.tar.gz" "$MPV_URL" "$MPV_SHA256"
+          fetch "sources/libplacebo-${LIBPLACEBO_VERSION}.tar.gz" "$LIBPLACEBO_URL" "$LIBPLACEBO_SHA256"
+          fetch "sources/libass-${LIBASS_VERSION}.tar.gz" "$LIBASS_URL" "$LIBASS_SHA256"
+          fetch "sources/ffmpeg-${FFMPEG_VERSION}.tar.xz" "$FFMPEG_URL" "$FFMPEG_SHA256"
+          # libplacebo's tarball omits its fast_float submodule; the build adds it.
+          fetch "sources/fast_float-${FAST_FLOAT_VERSION}.tar.gz" "$FAST_FLOAT_URL" "$FAST_FLOAT_SHA256"
+
+      - name: Add the build recipe
+        run: zip -qr sources/mpv-build-recipe.zip packaging/mpv
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources/*
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [verify, linux]
+    needs: [verify, linux, sources]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:

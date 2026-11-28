@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Card, HomeData, LibraryView, SessionInfo, Settings, UpdateInfo } from '@shared/types'
+import type {
+  Card,
+  HomeData,
+  LibraryView,
+  NativeClosedEvent,
+  SessionInfo,
+  Settings,
+  UpdateInfo
+} from '@shared/types'
 import { useInput, type Action } from './input/useInput'
 import { focusFirst, getFocused, move, setFocused } from './nav/focus'
 import { NavRail, type RailSection } from './components/NavRail'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { LicencesDialog } from './components/LicencesDialog'
 import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
 import { DelayedSpinner } from './components/ui'
 import { cleanError } from './lib/errors'
@@ -16,6 +25,16 @@ import { Detail, clearDetailCache } from './screens/Detail'
 import { SettingsScreen } from './screens/Settings'
 import { ManageHome } from './screens/ManageHome'
 import { Player, type PlayerHandle } from './player/Player'
+import { NativeHandoff, NativeNotice } from './player/NativeHandoff'
+
+/** A held Back/B press from mpv must not land on the screen that returns. */
+const NATIVE_INPUT_GRACE_MS = 350
+const NATIVE_NOTICE_MS = 6000
+
+function fallbackNotice(reason?: string | null): string {
+  const text = reason?.trim().replace(/\.$/, '')
+  return text ? `${text}. Using the Web player.` : 'Native player unavailable. Using the Web player.'
+}
 
 type Route =
   | { name: 'onboarding' }
@@ -55,7 +74,10 @@ export default function App(): React.JSX.Element {
   const [refreshKey, setRefreshKey] = useState(0)
   const [refreshingContent, setRefreshingContent] = useState(false)
   const [player, setPlayer] = useState<{ itemId: string; startAtMs?: number } | null>(null)
+  const [native, setNative] = useState<{ itemId: string; startAtMs?: number } | null>(null)
+  const [nativeNotice, setNativeNotice] = useState<string | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [licences, setLicences] = useState(false)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   const [knownUpdate, setKnownUpdate] = useState<UpdateInfo | null>(null)
   const [booted, setBooted] = useState(false)
@@ -64,7 +86,11 @@ export default function App(): React.JSX.Element {
   const stackRef = useRef<Entry[]>([])
   stackRef.current = stack
   const lastFocus = useRef<HTMLElement | null>(null)
+  const nativeActive = useRef(false)
+  const nativePrewarmed = useRef(false)
+  const inputGraceUntil = useRef(0)
   const dialogReturn = useRef<HTMLElement | null>(null)
+  const licencesReturn = useRef<HTMLElement | null>(null)
   const updateReturn = useRef<HTMLElement | null>(null)
   const focusByRoute = useRef(new Map<number, HTMLElement>())
   const seenRoutes = useRef<number[]>([])
@@ -141,10 +167,64 @@ export default function App(): React.JSX.Element {
     [rememberFocus]
   )
 
-  const play = useCallback((itemId: string, startAtMs?: number) => {
-    lastFocus.current = getFocused()
-    setPlayer({ itemId, startAtMs })
+  const play = useCallback(
+    (itemId: string, startAtMs?: number) => {
+      lastFocus.current = getFocused()
+      if (appSettings?.playerEngine !== 'mpv') {
+        setPlayer({ itemId, startAtMs })
+        return
+      }
+      setNativeNotice(null)
+      nativeActive.current = true
+      setNative({ itemId, startAtMs })
+      void window.jellyfin.native
+        .start(itemId, { startAtMs })
+        .then((result) => {
+          if (result.ok) return
+          nativeActive.current = false
+          setNative(null)
+          setNativeNotice(fallbackNotice(result.reason))
+          setPlayer({ itemId, startAtMs })
+        })
+        .catch((reason: unknown) => {
+          nativeActive.current = false
+          setNative(null)
+          setNativeNotice(fallbackNotice(cleanError(reason)))
+          setPlayer({ itemId, startAtMs })
+        })
+    },
+    [appSettings?.playerEngine]
+  )
+
+  const nativeClosed = useCallback((event: NativeClosedEvent) => {
+    if (!nativeActive.current) return
+    nativeActive.current = false
+    setNative(null)
+    inputGraceUntil.current = performance.now() + NATIVE_INPUT_GRACE_MS
+    const previous = lastFocus.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+    if (event.failed) {
+      setNativeNotice(event.message?.trim() || 'Native playback ended unexpectedly.')
+    }
+    // mpv has the foreground until this commit; tell main to show the window
+    // only now, after the screen and focus are back.
+    window.setTimeout(() => window.jellyfin.native.uiReady(), 0)
   }, [])
+
+  useEffect(() => window.jellyfin.native.onClosed(nativeClosed), [nativeClosed])
+
+  useEffect(() => {
+    if (nativePrewarmed.current || appSettings?.playerEngine !== 'mpv') return
+    nativePrewarmed.current = true
+    void window.jellyfin.native.prewarm()
+  }, [appSettings?.playerEngine])
+
+  useEffect(() => {
+    if (!nativeNotice) return
+    const timer = window.setTimeout(() => setNativeNotice(null), NATIVE_NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [nativeNotice])
 
   const closePlayer = useCallback(() => {
     setPlayer(null)
@@ -339,6 +419,18 @@ export default function App(): React.JSX.Element {
     else focusFirst()
   }, [])
 
+  const openLicences = useCallback(() => {
+    licencesReturn.current = getFocused()
+    setLicences(true)
+  }, [])
+
+  const closeLicences = useCallback(() => {
+    setLicences(false)
+    const previous = licencesReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
   const checkForUpdates = useCallback(async () => {
     // The rail already names a release; show it again rather than spend
     // another round trip on the same answer.
@@ -412,6 +504,17 @@ export default function App(): React.JSX.Element {
   }, [])
 
   useInput((action: Action) => {
+    if (native) return
+    if (performance.now() < inputGraceUntil.current) return
+    if (licences) {
+      if (action === 'up' || action === 'down') {
+        const pane = document.querySelector<HTMLElement>('.dialog__licences')
+        if (pane) pane.scrollBy({ top: (action === 'up' ? -1 : 1) * pane.clientHeight * 0.72 })
+        return
+      }
+      if (action === 'accept' || action === 'back' || action === 'escape') closeLicences()
+      return
+    }
     if (action === 'escape') {
       if (player) {
         closePlayer()
@@ -613,6 +716,7 @@ export default function App(): React.JSX.Element {
           <SettingsScreen
             session={session}
             onManageHome={() => push({ name: 'manage-home' })}
+            onLicences={openLicences}
             onSettingsChanged={(next) => {
               setAppSettings(next)
               setAutoplayNext(next.autoplayNext)
@@ -697,6 +801,8 @@ export default function App(): React.JSX.Element {
         />
       ) : null}
 
+      {licences ? <LicencesDialog onClose={closeLicences} /> : null}
+
       {update && update.name !== 'checking' ? (
         <UpdateDialog
           key={update.name}
@@ -718,6 +824,9 @@ export default function App(): React.JSX.Element {
           onPlayNext={playNext}
         />
       ) : null}
+
+      {nativeNotice ? <NativeNotice message={nativeNotice} /> : null}
+      {native ? <NativeHandoff /> : null}
     </div>
   )
 }

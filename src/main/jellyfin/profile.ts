@@ -295,6 +295,53 @@ export function buildDeviceProfile(
   }
 }
 
+const NATIVE_CONTAINERS = 'mkv,mp4,m4v,mov,webm,avi,mpeg,mpg,ts,m2ts,vob,ogv,3gp'
+const NATIVE_VIDEO_CODECS = 'h264,hevc,av1,vp9,vp8,mpeg4,mpeg2video,vc1,theora'
+const NATIVE_AUDIO_CODECS = 'aac,mp3,opus,flac,vorbis,ac3,eac3,dts,truehd,alac,pcm,wma'
+
+/**
+ * mpv plays the original file through FFmpeg, so advertise everything it can
+ * decode and let the server direct-play. No CodecProfiles: mpv does not need
+ * the server's codec/level/range checks.
+ */
+export function buildNativeDeviceProfile(maxBitrate: number): DeviceProfile {
+  return {
+    Name: 'Jellyfin TV (mpv)',
+    MaxStreamingBitrate: maxBitrate,
+    MaxStaticBitrate: Math.max(maxBitrate, 1_000_000_000),
+    DirectPlayProfiles: [
+      {
+        Container: NATIVE_CONTAINERS,
+        Type: 'Video',
+        VideoCodec: NATIVE_VIDEO_CODECS,
+        AudioCodec: NATIVE_AUDIO_CODECS
+      },
+      {
+        Container: 'mp3,aac,flac,opus,ogg,wav,m4a,mka,webm',
+        Type: 'Audio',
+        AudioCodec: NATIVE_AUDIO_CODECS
+      }
+    ],
+    TranscodingProfiles: [],
+    SubtitleProfiles: [
+      { Format: 'srt', Method: 'External' },
+      { Format: 'subrip', Method: 'External' },
+      { Format: 'ass', Method: 'External' },
+      { Format: 'ssa', Method: 'External' },
+      { Format: 'webvtt', Method: 'External' },
+      { Format: 'vtt', Method: 'External' },
+      { Format: 'mov_text', Method: 'External' },
+      { Format: 'text', Method: 'External' },
+      { Format: 'tx3g', Method: 'External' },
+      { Format: 'pgssub', Method: 'Embed' },
+      { Format: 'dvdsub', Method: 'Embed' },
+      { Format: 'dvbsub', Method: 'Embed' },
+      { Format: 'dvb_subtitle', Method: 'Embed' }
+    ],
+    CodecProfiles: []
+  }
+}
+
 export function ticks(ms: number): number {
   return Math.round(Math.max(0, ms) * 10_000)
 }
@@ -349,4 +396,34 @@ export function subtitleUrl(
 ): string {
   const params = new URLSearchParams({ api_key: token })
   return `${serverUrl}/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${index}/Stream.vtt?${params.toString()}`
+}
+
+const TOKEN_PARAMS = new Set(['api_key', 'apikey', 'token', 'access_token', 'x-emby-token'])
+
+function isTokenParam(key: string): boolean {
+  return TOKEN_PARAMS.has(key.toLowerCase())
+}
+
+/** mpv gets the token in a header, never in a URL it may print or show. */
+export function nativeStreamUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (isTokenParam(key)) parsed.searchParams.delete(key)
+    }
+    return parsed.toString()
+  } catch {
+    // Keep odd URLs usable without ever passing the token through.
+    const [withoutHash, hash] = url.split('#')
+    const [base, query] = withoutHash.split('?')
+    const kept = (query ?? '')
+      .split('&')
+      .filter((part) => {
+        if (!part) return false
+        const separator = part.indexOf('=')
+        return !isTokenParam(separator >= 0 ? part.slice(0, separator) : part)
+      })
+    const trimmed = kept.length ? `${base}?${kept.join('&')}` : base
+    return hash ? `${trimmed}#${hash}` : trimmed
+  }
 }

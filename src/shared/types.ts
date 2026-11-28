@@ -201,6 +201,8 @@ export interface DisplayInfo {
   chromium?: string
 }
 
+export type PlayerEngine = 'web' | 'mpv'
+
 export interface PlaybackOptions {
   startAtMs?: number
   audioStreamIndex?: number | null
@@ -208,6 +210,7 @@ export interface PlaybackOptions {
   maxBitrate?: number
   forceTranscode?: boolean
   capabilities?: PlaybackCapabilities
+  engine?: PlayerEngine
 }
 
 export type PlayMethod = 'DirectPlay' | 'DirectStream' | 'Transcode'
@@ -251,6 +254,31 @@ export interface StopReport {
   playSessionId: string
   positionMs: number
   failed?: boolean
+}
+
+export interface NativePlayerStatus {
+  available: boolean
+  engine: PlayerEngine
+  platform: 'linux' | 'other'
+  path: string | null
+  version: string | null
+  prewarmed: boolean
+  playing: boolean
+  reason: string | null
+}
+
+export interface NativePlaybackOptions {
+  startAtMs?: number
+  audioStreamIndex?: number | null
+  subtitleStreamIndex?: number | null
+}
+
+export type NativeStartResult = { ok: true } | { ok: false; reason: string }
+
+export interface NativeClosedEvent {
+  positionMs: number
+  failed: boolean
+  message?: string
 }
 
 /** What GitHub's latest stable release says about this build. */
@@ -300,6 +328,8 @@ export interface Settings {
   railLibraries: string[] | null
   /** Auto follows the display; force advertises HDR when detection is wrong. */
   hdrMode: HdrMode
+  /** Playback engine: the in-app Web player or a native mpv process. */
+  playerEngine: PlayerEngine
 }
 
 export interface JellyfinApi {
@@ -340,6 +370,16 @@ export interface JellyfinApi {
     flush(): Promise<void>
     captions(url: string): Promise<string>
   }
+  native: {
+    status(): Promise<NativePlayerStatus>
+    prewarm(): Promise<void>
+    start(itemId: string, options?: NativePlaybackOptions): Promise<NativeStartResult>
+    stop(): Promise<void>
+    /** Fired when mpv ends playback; subscribe from the hidden renderer. */
+    onClosed(listener: (event: NativeClosedEvent) => void): () => void
+    /** Acknowledge that the renderer is ready for the window to return. */
+    uiReady(): void
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -348,6 +388,8 @@ export interface JellyfinApi {
     initialItem(): Promise<string | null>
     /** The primary display's HDR signals and a short summary. */
     displayInfo(): Promise<DisplayInfo>
+    /** Third-party notices and every licence text, for the in-app viewer. */
+    licences(): Promise<string>
   }
   settings: {
     get(): Promise<Settings>

@@ -8,6 +8,7 @@ import {
   normalizeHdrMode,
   normalizeHomeOrder,
   normalizeLanguagePreferences,
+  normalizePlayerEngine,
   normalizeSubtitlePreferences
 } from './settings'
 
@@ -62,6 +63,15 @@ describe('HDR mode', () => {
     expect(normalizeHdrMode(undefined, false)).toBe('off')
     expect(normalizeHdrMode(undefined, true)).toBe('auto')
     expect(normalizeHdrMode('nope', false)).toBe('off')
+  })
+})
+
+describe('player engine', () => {
+  it('defaults to the Web player and accepts mpv', () => {
+    expect(normalizePlayerEngine('mpv')).toBe('mpv')
+    expect(normalizePlayerEngine('web')).toBe('web')
+    expect(normalizePlayerEngine('nope')).toBe('web')
+    expect(normalizePlayerEngine(undefined)).toBe('web')
   })
 })
 

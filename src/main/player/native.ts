@@ -1,0 +1,800 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdirSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import type {
+  NativeClosedEvent,
+  NativePlaybackOptions,
+  NativePlayerStatus,
+  NativeStartResult,
+  PlaybackData,
+  PlaybackOptions,
+  ProgressReport,
+  Settings,
+  StopReport
+} from '@shared/types'
+import { normalizePlayerEngine } from '@shared/settings'
+import { MpvIpc, type MpvMessage } from './mpv-ipc'
+import {
+  buildMpvArgs,
+  buildSpawn,
+  findMpv,
+  resolveGpuContext,
+  type MpvCommand,
+  type MpvPrewarm
+} from './discover'
+import { ffIndexForMpvId, mpvIdForFfIndex, type MpvTrack } from './tracks'
+
+export interface NativePlayerClient {
+  playbackInfo(itemId: string, options?: PlaybackOptions): Promise<PlaybackData | null>
+  nativeAuthHeader(): string | null
+  nativeStreamUrl(url: string): string
+  startPlayback(report: ProgressReport): Promise<void>
+  reportProgress(report: ProgressReport): Promise<void>
+  stopPlayback(report: StopReport, options?: { refresh?: boolean; flush?: boolean }): Promise<void>
+}
+
+/** The BrowserWindow surface used here, kept structural for unit tests. */
+export interface NativeWindow {
+  hide(): void
+  show(): void
+  focus(): void
+  isDestroyed(): boolean
+  webContents: { send(channel: string, ...args: unknown[]): void }
+}
+
+export interface NativePlayerOptions {
+  client: NativePlayerClient
+  settings: { get(): Settings }
+  getWindow: () => NativeWindow | null
+  socketDir: string
+  debug?: boolean
+  prewarmMode?: MpvPrewarm
+  minimizeWindow?: boolean
+  /** Source Lua script; copied into socketDir so Flatpak mpv can read it. */
+  scriptPath?: string | null
+  now?: () => number
+  findMpv?: () => Promise<MpvCommand | null>
+}
+
+export function normalizePrewarmMode(value: unknown): MpvPrewarm {
+  return value === 'window' || value === 'none' ? value : 'process'
+}
+
+const SOCKET_NAME = 'mpv.sock'
+const SCRIPT_NAME = 'jellyfin.lua'
+const LOAD_TIMEOUT_MS = 10_000
+const PROGRESS_INTERVAL_MS = 10_000
+const UI_READY_TIMEOUT_MS = 400
+
+interface LoadWaiter {
+  resolve: () => void
+  reject: (error: Error) => void
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'The native player failed.'
+}
+
+export class NativePlayer {
+  private readonly client: NativePlayerClient
+  private readonly settings: { get(): Settings }
+  private readonly getWindow: () => NativeWindow | null
+  private readonly socketDir: string
+  private readonly socketPath: string
+  private readonly debug: boolean
+  private readonly prewarmMode: MpvPrewarm
+  private readonly minimizeWindow: boolean
+  private readonly scriptPath: string | null
+  private readonly now: () => number
+  private readonly discover: () => Promise<MpvCommand | null>
+
+  private command: MpvCommand | null = null
+  private process: ChildProcess | null = null
+  private ipc: MpvIpc | null = null
+  private disposed = false
+  /**
+   * idle -> starting -> playing -> closing -> idle is a one-way trip per play.
+   * `closing` starts as soon as the Electron window is hidden, so every
+   * terminal path (end-file, crash, IPC loss, start failure) restores it once.
+   */
+  private phase: 'idle' | 'starting' | 'playing' | 'closing' = 'idle'
+  private hidden = false
+  private minimizedWindow = false
+  private windowPrewarmed = false
+  private startAborted: string | null = null
+  private stopReported = false
+  private data: PlaybackData | null = null
+  private positionMs = 0
+  private durationMs = 0
+  private paused = false
+  private selectedAudio: number | null = null
+  private selectedSubtitle: number | null = null
+  private tracks: MpvTrack[] = []
+  private audioTrackIds = new Map<number, number>()
+  private subtitleTrackIds = new Map<number, number>()
+  private loadWaiter: LoadWaiter | null = null
+  private progressStarted = false
+  private progressTimer: NodeJS.Timeout | null = null
+  private uiReadyWaiters = new Set<() => void>()
+
+  constructor(options: NativePlayerOptions) {
+    this.client = options.client
+    this.settings = options.settings
+    this.getWindow = options.getWindow
+    this.socketDir = options.socketDir
+    this.socketPath = join(options.socketDir, SOCKET_NAME)
+    this.debug = options.debug ?? false
+    this.prewarmMode = options.prewarmMode ?? 'process'
+    this.minimizeWindow = options.minimizeWindow !== false
+    this.scriptPath = options.scriptPath ?? null
+    this.now = options.now ?? Date.now
+    this.discover = options.findMpv ?? findMpv
+  }
+
+  async status(): Promise<NativePlayerStatus> {
+    const platform = process.platform === 'linux' ? 'linux' : 'other'
+    const engine = normalizePlayerEngine(this.settings.get().playerEngine)
+    const base: NativePlayerStatus = {
+      available: false,
+      engine,
+      platform,
+      path: null,
+      version: null,
+      prewarmed: Boolean(this.process),
+      playing: this.phase === 'playing',
+      reason: null
+    }
+    if (platform !== 'linux') {
+      return { ...base, reason: 'Native playback requires Linux and mpv.' }
+    }
+    const command = await this.ensureCommand()
+    if (!command) return { ...base, reason: 'mpv is not installed.' }
+    return {
+      ...base,
+      available: true,
+      path: command.path,
+      version: command.version
+    }
+  }
+
+  async prewarm(): Promise<void> {
+    if (this.disposed || this.prewarmMode === 'none') return
+    if (process.platform !== 'linux' || this.process || this.phase !== 'idle') return
+    const command = await this.ensureCommand()
+    // A start may have claimed the session while discovery was in flight.
+    if (!command || this.disposed || this.process || this.phase !== 'idle') return
+    try {
+      this.spawnMpv(command, this.prewarmMode)
+      this.log('prewarm spawned')
+    } catch (error) {
+      this.log(`prewarm failed: ${messageOf(error)}`)
+    }
+  }
+
+  async start(itemId: string, options: NativePlaybackOptions = {}): Promise<NativeStartResult> {
+    if (this.disposed) return { ok: false, reason: 'The native player is shutting down.' }
+    if (process.platform !== 'linux') {
+      return { ok: false, reason: 'Native playback only works on Linux.' }
+    }
+    // Claim the session before the first await so two clicks cannot overlap.
+    if (this.phase !== 'idle') {
+      return { ok: false, reason: 'Another video is already playing.' }
+    }
+    this.phase = 'starting'
+    this.startAborted = null
+    this.stopReported = false
+    this.clearProgress()
+    this.log('start')
+    try {
+      const authHeader = this.client.nativeAuthHeader()
+      if (!authHeader) return { ok: false, reason: 'Sign in to Jellyfin first.' }
+      const command = await this.ensureCommand()
+      if (!command) return { ok: false, reason: 'mpv is not installed.' }
+
+      const data = await this.client.playbackInfo(itemId, {
+        engine: 'mpv',
+        startAtMs: options.startAtMs,
+        audioStreamIndex: options.audioStreamIndex,
+        subtitleStreamIndex: options.subtitleStreamIndex,
+        forceTranscode: false
+      })
+      if (this.disposed) throw new Error('The native player is shutting down.')
+      if (!data) return { ok: false, reason: 'Jellyfin did not return a playback source.' }
+      if (data.mode !== 'direct' || data.playMethod !== 'DirectPlay') {
+        return { ok: false, reason: 'This item needs transcoding; use the Web player.' }
+      }
+      this.data = data
+      this.positionMs = Math.max(0, options.startAtMs ?? data.resumeAt)
+      this.durationMs = data.duration
+      this.paused = true
+      this.selectedAudio = data.audioStreamIndex
+      this.selectedSubtitle = data.subtitleStreamIndex
+      this.log('negotiated DirectPlay')
+
+      if (!this.process) this.spawnMpv(command, 'process')
+      let ipc: MpvIpc
+      try {
+        ipc = await this.connectIpc()
+      } catch {
+        // A prewarmed process can be wedged; replace it once.
+        this.discardProcess()
+        this.spawnMpv(command, 'process')
+        ipc = await this.connectIpc()
+      }
+      this.log('ipc connected')
+
+      await ipc.command(
+        ['set_property', 'http-header-fields', [`Authorization: ${authHeader}`]],
+        5000
+      )
+      await ipc.command(['set_property', 'force-media-title', this.mediaTitle(data)], 5000)
+      await ipc.command(['set_property', 'pause', true], 5000)
+      await this.observeProperties(ipc)
+
+      const loaded = this.waitForFileLoaded(LOAD_TIMEOUT_MS)
+      void loaded.catch(() => {})
+      this.log('loadfile')
+      await ipc.command(['loadfile', this.client.nativeStreamUrl(data.url)], 5000)
+      await loaded
+      if (this.startAborted) throw new Error(this.startAborted)
+      this.log(`file-loaded (${Math.round(this.durationMs / 1000)}s)`)
+
+      // `start` is a command-line option, not a settable property. Seek while
+      // paused and still hidden so resume does not flash the opening frame.
+      if (this.positionMs > 0) {
+        await ipc.command(['seek', String(this.positionMs / 1000), 'absolute'], 5000)
+      }
+      await this.applyTracks()
+      if (this.startAborted || this.disposed) {
+        throw new Error(this.startAborted ?? 'The native player is shutting down.')
+      }
+
+      // Hiding the window is the handoff: from here on any terminal event must
+      // show it again exactly once. Set the phase and the flag together, with
+      // no await in between, so an end-file cannot be missed.
+      this.phase = 'playing'
+      const window = this.getWindow()
+      if (window && !window.isDestroyed()) {
+        window.hide()
+        this.hidden = true
+      }
+      this.log('window hidden')
+
+      if (this.minimizedWindow) {
+        await ipc
+          .command(['set_property', 'window-minimized', false], 2000)
+          .catch(() => {})
+        this.minimizedWindow = false
+      }
+      await ipc.command(['set_property', 'pause', false], 5000)
+      this.paused = false
+      if (this.phase !== 'playing') throw new Error('Playback ended before it started.')
+      this.log('playing')
+      this.startProgress()
+      return { ok: true }
+    } catch (error) {
+      const reason = messageOf(error)
+      this.log(`start failed: ${reason}`)
+      // If the handoff already happened, finish() owns the single closed event
+      // (and is idempotent if a terminal event got there first).
+      if (this.phase === 'playing' || this.hidden) this.finish(true, reason)
+      else if (this.phase === 'starting') await this.abortStart()
+      return { ok: false, reason }
+    } finally {
+      if (this.phase === 'starting') this.phase = 'idle'
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.disposed || this.phase !== 'playing' || !this.ipc) return
+    try {
+      await this.ipc.command(['stop'], 2000)
+    } catch {
+      // end-file, the IPC close handler or the exit handler will clean up.
+    }
+  }
+
+  uiReady(): void {
+    for (const resolve of [...this.uiReadyWaiters]) resolve()
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return
+    this.disposed = true
+    this.clearProgress()
+    this.loadWaiter?.reject(new Error('The native player is shutting down.'))
+    this.loadWaiter = null
+
+    if (this.phase === 'playing' && this.data && !this.stopReported) {
+      this.stopReported = true
+      const report = this.stopReport(this.data, false)
+      await this.client
+        .stopPlayback(report, { refresh: false, flush: false })
+        .catch(() => {})
+    }
+    this.phase = 'idle'
+    this.hidden = false
+    this.data = null
+
+    const ipc = this.ipc
+    this.ipc = null
+    if (ipc) {
+      await ipc.command(['quit'], 300).catch(() => {})
+      ipc.close()
+    }
+
+    const child = this.process
+    this.process = null
+    if (child && child.exitCode === null) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL')
+          } catch {
+            // Already gone.
+          }
+          resolve()
+        }, 500)
+        child.once('exit', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    }
+  }
+
+  // ------------------------------------------------------------- internals
+
+  private async ensureCommand(): Promise<MpvCommand | null> {
+    if (this.command) return this.command
+    try {
+      this.command = await this.discover()
+    } catch {
+      this.command = null
+    }
+    return this.command
+  }
+
+  private spawnMpv(command: MpvCommand, mode: MpvPrewarm): void {
+    this.prepareRuntime()
+    try {
+      unlinkSync(this.socketPath)
+    } catch {
+      // No stale socket.
+    }
+    const args = buildMpvArgs({
+      socketPath: this.socketPath,
+      gpuContext: resolveGpuContext(),
+      scriptPath: this.runtimeScript(),
+      prewarm: mode,
+      minimizeWindow: this.minimizeWindow,
+      gamepad: command.gamepad
+    })
+    const plan = buildSpawn(command, args)
+    const child = spawn(plan.command, plan.args, { stdio: 'ignore' })
+    this.process = child
+    this.minimizedWindow = mode === 'window' || this.minimizeWindow
+    this.windowPrewarmed = mode === 'window'
+    this.log(`mpv spawned: ${command.displayName}`)
+
+    child.once('error', (error) => {
+      if (this.process === child) this.process = null
+      this.log(`mpv spawn error: ${messageOf(error)}`)
+      if (this.phase === 'starting') this.startAborted = 'mpv could not be started.'
+    })
+    child.once('exit', (code, signal) => {
+      if (this.process === child) this.process = null
+      this.log(`mpv exited (${signal ?? code ?? 'unknown'})`)
+      if (this.phase === 'starting') this.startAborted = 'mpv exited.'
+      this.loadWaiter?.reject(new Error('mpv exited.'))
+      this.loadWaiter = null
+      if (!this.disposed && this.phase !== 'idle') this.finish(true, 'mpv exited.')
+    })
+  }
+
+  private prepareRuntime(): void {
+    mkdirSync(this.socketDir, { recursive: true, mode: 0o700 })
+    try {
+      chmodSync(this.socketDir, 0o700)
+    } catch {
+      // Best effort; the directory may belong to another user on a shared /tmp.
+    }
+  }
+
+  /** Flatpak can only read files under xdg-run/jellyfin-tv. */
+  private runtimeScript(): string | null {
+    if (!this.scriptPath) return null
+    const target = join(this.socketDir, SCRIPT_NAME)
+    try {
+      copyFileSync(this.scriptPath, target)
+      chmodSync(target, 0o600)
+      return target
+    } catch {
+      this.log('could not copy the Lua script')
+      return null
+    }
+  }
+
+  private connectIpc(): Promise<MpvIpc> {
+    if (this.ipc) return Promise.resolve(this.ipc)
+    return MpvIpc.connect(this.socketPath, {
+      connectTimeoutMs: 3000,
+      onEvent: (message) => this.handleEvent(message),
+      onClose: (error) => this.handleIpcClose(error)
+    }).then((ipc) => {
+      this.ipc = ipc
+      return ipc
+    })
+  }
+
+  private discardProcess(): void {
+    this.ipc?.close()
+    this.ipc = null
+    const child = this.process
+    this.process = null
+    if (child && child.exitCode === null) {
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+
+  private async observeProperties(ipc: MpvIpc): Promise<void> {
+    const properties: [number, string][] = [
+      [1, 'time-pos'],
+      [2, 'duration'],
+      [3, 'pause'],
+      [4, 'aid'],
+      [5, 'sid']
+    ]
+    for (const [id, name] of properties) {
+      await ipc.command(['observe_property', id, name], 3000).catch(() => {})
+    }
+  }
+
+  private async applyTracks(): Promise<void> {
+    const data = this.data
+    const ipc = this.ipc
+    if (!data || !ipc) return
+    let tracks = await this.trackList()
+    this.audioTrackIds.clear()
+    this.subtitleTrackIds.clear()
+
+    for (const track of data.audioTracks) {
+      const id = mpvIdForFfIndex(tracks, track.index, 'audio')
+      if (id != null) this.audioTrackIds.set(track.index, id)
+    }
+    for (const track of data.subtitleTracks) {
+      const id = mpvIdForFfIndex(tracks, track.index, 'sub')
+      if (id != null) this.subtitleTrackIds.set(track.index, id)
+    }
+
+    // Embedded tracks already exist under their ff-index. Only add external
+    // text tracks that have no embedded match, so menus do not show duplicates.
+    for (const subtitle of data.subtitleTracks) {
+      if (!subtitle.deliveryUrl || this.subtitleTrackIds.has(subtitle.index)) continue
+      let url: string
+      try {
+        url = this.client.nativeStreamUrl(subtitle.deliveryUrl)
+      } catch {
+        continue
+      }
+      const before = new Set(tracks.map((track) => track.id))
+      try {
+        const result = await ipc.command(['sub-add', url, 'cached'], 5000)
+        tracks = await this.trackList()
+        const added =
+          typeof result === 'number'
+            ? result
+            : tracks.find((track) => track.type === 'sub' && !before.has(track.id))?.id
+        if (typeof added === 'number') this.subtitleTrackIds.set(subtitle.index, added)
+      } catch {
+        this.log(`sub-add failed for stream ${subtitle.index}`)
+      }
+    }
+    this.tracks = tracks
+
+    if (data.audioStreamIndex != null) {
+      const id = this.audioTrackIds.get(data.audioStreamIndex)
+      if (id != null) await ipc.command(['set_property', 'aid', id], 3000).catch(() => {})
+    }
+    if (data.subtitleStreamIndex == null) {
+      await ipc.command(['set_property', 'sid', 'no'], 3000).catch(() => {})
+    } else {
+      const id = this.subtitleTrackIds.get(data.subtitleStreamIndex)
+      if (id != null) await ipc.command(['set_property', 'sid', id], 3000).catch(() => {})
+    }
+  }
+
+  private async trackList(): Promise<MpvTrack[]> {
+    if (!this.ipc) return []
+    const result = await this.ipc.command(['get_property', 'track-list'], 5000)
+    return Array.isArray(result) ? (result as MpvTrack[]) : []
+  }
+
+  private handleEvent(message: MpvMessage): void {
+    switch (message.event) {
+      case 'file-loaded': {
+        this.loadWaiter?.resolve()
+        this.loadWaiter = null
+        break
+      }
+      case 'end-file': {
+        const reason = typeof message.reason === 'string' ? message.reason : 'stop'
+        // A redirect ends this file but playback continues in mpv.
+        if (reason === 'redirect') break
+        const failed = reason === 'error'
+        const detail =
+          typeof message.file_error === 'string'
+            ? message.file_error
+            : failed
+              ? 'mpv could not play this file.'
+              : undefined
+        if (this.disposed && reason === 'quit') break
+        if (this.loadWaiter) {
+          this.loadWaiter.reject(new Error(detail ?? 'mpv could not load the file.'))
+          this.loadWaiter = null
+          break
+        }
+        if (this.phase === 'starting') {
+          this.startAborted = detail ?? 'Playback ended before it started.'
+          break
+        }
+        if (this.phase === 'playing') this.finish(failed, detail)
+        break
+      }
+      case 'property-change': {
+        this.handleProperty(message)
+        break
+      }
+      case 'seek': {
+        // The event arrives before the new time-pos, so read it back.
+        void this.ipc
+          ?.command(['get_property', 'time-pos'], 1000)
+          .then((value) => {
+            if (typeof value === 'number') this.positionMs = Math.max(0, value * 1000)
+            this.reportNow()
+          })
+          .catch(() => {})
+        break
+      }
+      case 'message':
+      case 'client-message': {
+        this.log(`mpv ${message.event}`)
+        break
+      }
+      default:
+        break
+    }
+  }
+
+  private handleProperty(message: MpvMessage): void {
+    if (!this.data) return
+    switch (message.name) {
+      case 'time-pos':
+        if (typeof message.data === 'number') {
+          this.positionMs = Math.max(0, message.data * 1000)
+        }
+        break
+      case 'duration':
+        if (typeof message.data === 'number') this.durationMs = message.data * 1000
+        break
+      case 'pause':
+        if (typeof message.data === 'boolean') {
+          this.paused = message.data
+          this.reportNow()
+        }
+        break
+      case 'aid':
+        this.selectedAudio = this.indexForTrack(this.audioTrackIds, message.data)
+        this.reportNow()
+        break
+      case 'sid':
+        this.selectedSubtitle = this.indexForTrack(this.subtitleTrackIds, message.data)
+        this.reportNow()
+        break
+      default:
+        break
+    }
+  }
+
+  private indexForTrack(ids: Map<number, number>, value: unknown): number | null {
+    if (typeof value !== 'number') return null
+    for (const [index, id] of ids) {
+      if (id === value) return index
+    }
+    // mpv also maps a selected track that was added outside this service.
+    return ffIndexForMpvId(this.tracks, value)
+  }
+
+  private startProgress(): void {
+    if (!this.data || this.progressStarted) return
+    this.progressStarted = true
+    const report = this.progressReport(false)
+    void this.client.startPlayback(report).catch(() => {})
+    this.progressTimer = setInterval(() => this.reportNow(), PROGRESS_INTERVAL_MS)
+    this.progressTimer.unref?.()
+  }
+
+  private reportNow(): void {
+    if (!this.progressStarted || !this.data) return
+    void this.client.reportProgress(this.progressReport(this.paused)).catch(() => {})
+  }
+
+  private progressReport(paused: boolean): ProgressReport {
+    const data = this.data as PlaybackData
+    return {
+      itemId: data.itemId,
+      mediaSourceId: data.mediaSourceId,
+      playSessionId: data.playSessionId,
+      positionMs: Math.max(0, this.positionMs),
+      paused,
+      playMethod: 'DirectPlay',
+      audioStreamIndex: this.selectedAudio,
+      subtitleStreamIndex: this.selectedSubtitle
+    }
+  }
+
+  private stopReport(data: PlaybackData, failed: boolean): StopReport {
+    return {
+      itemId: data.itemId,
+      mediaSourceId: data.mediaSourceId,
+      playSessionId: data.playSessionId,
+      positionMs: Math.max(0, this.positionMs),
+      failed
+    }
+  }
+
+  private handleIpcClose(error?: Error): void {
+    this.ipc = null
+    if (this.phase === 'starting') this.startAborted = 'mpv disconnected.'
+    this.loadWaiter?.reject(new Error('mpv disconnected.'))
+    this.loadWaiter = null
+    if (!this.disposed && this.phase !== 'idle') {
+      this.finish(true, error ? messageOf(error) : 'mpv disconnected.')
+    }
+  }
+
+  /**
+   * Ends the session. Safe to call from any terminal event: after the first
+   * call the phase is `closing`, so a late end-file/crash cannot send a second
+   * `native:closed` or show the window twice. The window comes back only after
+   * the renderer acks uiReady (or the 400 ms fallback).
+   */
+  private finish(failed: boolean, message?: string): void {
+    if (this.phase === 'idle' || this.phase === 'closing') return
+    const wasPlaying = this.phase === 'playing'
+    const data = this.data
+    const positionMs = Math.max(0, this.positionMs)
+    const wasHidden = this.hidden
+    this.phase = 'closing'
+    this.hidden = false
+    this.paused = false
+    this.data = null
+    this.clearProgress()
+    this.log(`closed (${failed ? 'failed' : 'ok'})`)
+
+    if (wasPlaying && data && !this.stopReported) {
+      this.stopReported = true
+      // Never await the network here: the queue persists and retries it.
+      void this.client
+        .stopPlayback(this.stopReport(data, failed), { refresh: false, flush: false })
+        .catch(() => {})
+    }
+    if (this.windowPrewarmed && this.ipc && this.process) {
+      // force-window=yes would otherwise leave an idle mpv window over Electron.
+      this.minimizedWindow = true
+      void this.ipc.command(['set_property', 'window-minimized', true], 1000).catch(() => {})
+    }
+    if (!wasHidden || this.disposed) {
+      this.phase = 'idle'
+      return
+    }
+
+    const window = this.getWindow()
+    if (!window || window.isDestroyed()) {
+      this.phase = 'idle'
+      return
+    }
+    const event: NativeClosedEvent = {
+      positionMs,
+      failed,
+      ...(message ? { message } : {})
+    }
+    try {
+      window.webContents.send('native:closed', event)
+    } catch {
+      // The renderer went away with the window; nothing left to restore.
+      this.phase = 'idle'
+      return
+    }
+    void this.waitForUiReady(UI_READY_TIMEOUT_MS).then(() => {
+      if (this.disposed) return
+      const current = this.getWindow()
+      if (current && !current.isDestroyed()) {
+        try {
+          current.show()
+          current.focus()
+        } catch {
+          // The window was destroyed between the check and the call.
+        }
+      }
+      if (this.phase === 'closing') this.phase = 'idle'
+    })
+  }
+
+  private waitForUiReady(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let done = false
+      const finish = (): void => {
+        if (done) return
+        done = true
+        this.uiReadyWaiters.delete(finish)
+        resolve()
+      }
+      this.uiReadyWaiters.add(finish)
+      const timer = setTimeout(finish, timeoutMs)
+      timer.unref?.()
+    })
+  }
+
+  private waitForFileLoaded(timeoutMs: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.loadWaiter = null
+        reject(new Error('mpv did not load the video in time.'))
+      }, timeoutMs)
+      this.loadWaiter = {
+        resolve: () => {
+          clearTimeout(timer)
+          this.loadWaiter = null
+          resolve()
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          this.loadWaiter = null
+          reject(error)
+        }
+      }
+    })
+  }
+
+  private async abortStart(): Promise<void> {
+    this.loadWaiter?.reject(new Error('Playback was cancelled.'))
+    this.loadWaiter = null
+    this.hidden = false
+    this.startAborted = null
+    this.data = null
+    this.audioTrackIds.clear()
+    this.subtitleTrackIds.clear()
+    this.clearProgress()
+    // A window-prewarmed mpv keeps its (already minimized) window while idle.
+    // Put it back explicitly in case a load unmapped it before the failure.
+    if (this.windowPrewarmed && this.ipc && this.process) {
+      this.minimizedWindow = true
+      await this.ipc.command(['set_property', 'window-minimized', true], 1000).catch(() => {})
+    }
+    if (this.ipc) await this.ipc.command(['stop'], 1000).catch(() => {})
+    this.phase = 'idle'
+  }
+
+  private clearProgress(): void {
+    this.progressStarted = false
+    if (this.progressTimer) {
+      clearInterval(this.progressTimer)
+      this.progressTimer = null
+    }
+  }
+
+  private mediaTitle(data: PlaybackData): string {
+    return data.subtitle ? `${data.title} · ${data.subtitle}` : data.title
+  }
+
+  private log(message: string): void {
+    if (!this.debug) return
+    // Never log URLs, command payloads or the Authorization header.
+    console.log(`[native] ${this.now()} ${message}`)
+  }
+}

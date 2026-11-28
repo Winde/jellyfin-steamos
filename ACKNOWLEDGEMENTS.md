@@ -37,6 +37,20 @@ This is an unofficial client. Jellyfin is a trademark of the Jellyfin project.
 The app talks to the user's own Jellyfin server and bundles no Jellyfin media or
 artwork.
 
+## mpv
+
+The native playback engine uses [mpv](https://mpv.io/), a GPLv2-or-later
+program. The Linux AppImage ships a pinned mpv build and its libraries; the
+exact sources and the build recipe are attached to every release that contains
+it, and the licence texts are readable in the app under **Settings → About →
+Licences and notices**. The Lua UI, `resources/mpv/jellyfin.lua`, is this
+project's own MIT code.
+
+The native player's architecture (one mpv process, a Lua OSD, gamescope WSI,
+`vo=gpu-next`) was informed by publicly documented approaches such as Deck
+Video Player. No Deck Video Player code was copied; its GPL code is not present
+in this repository.
+
 ## Third-party libraries
 
 - [Electron](https://www.electronjs.org/)
