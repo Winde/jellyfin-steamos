@@ -148,14 +148,6 @@ documented exception is the media URL itself, which Chromium needs to play.
 - Live end-to-end tests need a Jellyfin account; the repository contains no
   credentials or server addresses.
 
-## Local configuration
-
-The test server's address, ids and notes live **outside this repository**, for
-example in `%USERPROFILE%\jellyfin-local\` on the development machine. Do not
-copy them into the checkout, even as a gitignored file. Integration tests take
-`JELLYFIN_URL`, `JELLYFIN_USERNAME` and `JELLYFIN_PASSWORD` (or
-`JELLYFIN_TOKEN`) from the environment.
-
 ## Documents
 
 - [docs/plan.md](docs/plan.md) — scope, architecture, milestones.

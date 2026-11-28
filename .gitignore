@@ -1,6 +1,3 @@
-# Local-only Jellyfin test configuration and notes.
-# The jellyfin.local.* files are ignored; never commit or copy their contents.
-
 # Build output
 node_modules/
 out/
@@ -11,9 +8,7 @@ coverage/
 *.tsbuildinfo
 *.log
 
-# Local-only files. The canonical Jellyfin test notes live outside this
-# repository (for example, %USERPROFILE%\jellyfin-local\). This pattern is only
-# a guard if a copy is ever created here by mistake.
+# Local files
 jellyfin.local.*
 .env
 .env.*
