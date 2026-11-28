@@ -6,6 +6,7 @@ import type { PlaybackData, Settings } from '@shared/types'
 import { nativeStreamUrl } from '../jellyfin/profile'
 import {
   NativePlayer,
+  mpvErrorLine,
   normalizePrewarmMode,
   type NativePlayerClient,
   type NativeWindow
@@ -298,6 +299,24 @@ describe('flatpak runtime files', () => {
     expect(copied).toBe(join(socketDir, 'jellyfin.lua'))
     expect(existsSync(copied as string)).toBe(true)
     expect(statSync(copied as string).mode & 0o777).toBe(0o600)
+  })
+})
+
+describe('mpv failure output', () => {
+  it('picks the first real error, dropping keysym noise and URLs', () => {
+    const output = [
+      '> Warning:          Could not resolve keysym XF86ActionOnSelection',
+      '\u001b[31m[file] Cannot open file https://media.local/x?api_key=secret (403)\u001b[0m',
+      '[ffmpeg] Error while decoding'
+    ].join('\n')
+    expect(mpvErrorLine(output)).toBe('[file] Cannot open file [url] (403)')
+  })
+
+  it('falls back to the last line and tolerates no output', () => {
+    expect(
+      mpvErrorLine('Using hardware decoding (vaapi).\nVO: [gpu-next] 3840x2160 vaapi[nv12]')
+    ).toBe('VO: [gpu-next] 3840x2160 vaapi[nv12]')
+    expect(mpvErrorLine('')).toBe('')
   })
 })
 

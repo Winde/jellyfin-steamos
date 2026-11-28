@@ -75,6 +75,27 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : 'The native player failed.'
 }
 
+/**
+ * The one line of mpv's stderr worth showing when it dies. X11 keysym noise is
+ * dropped, the first real error wins, and URLs never reach the UI.
+ */
+export function mpvErrorLine(output: string): string {
+  const lines = output
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/\x1b\[[0-9;]*m/g, '')
+        .replace(/https?:\/\/\S+/g, '[url]')
+        .trim()
+        .slice(0, 200)
+    )
+    .filter((line) => line && !/Could not resolve keysym|^> Warning:/i.test(line))
+  const error = lines.find((line) =>
+    /error|fail|could not|cannot|not supported|unsupported|abort/i.test(line)
+  )
+  return error ?? lines.at(-1) ?? ''
+}
+
 export class NativePlayer {
   private readonly client: NativePlayerClient
   private readonly settings: { get(): Settings }
@@ -103,6 +124,8 @@ export class NativePlayer {
   private windowPrewarmed = false
   private startAborted: string | null = null
   private stopReported = false
+  /** The tail of the current mpv's stderr, for the failure notice. */
+  private mpvStderr = ''
   private data: PlaybackData | null = null
   private positionMs = 0
   private durationMs = 0
@@ -219,7 +242,11 @@ export class NativePlayer {
         // A prewarmed process can be wedged; replace it once.
         this.discardProcess()
         this.spawnMpv(command, 'process')
-        ipc = await this.connectIpc()
+        try {
+          ipc = await this.connectIpc()
+        } catch (error) {
+          throw new Error(this.mpvFailure(messageOf(error)))
+        }
       }
       this.log('ipc connected')
 
@@ -371,7 +398,14 @@ export class NativePlayer {
       gamepad: command.gamepad
     })
     const plan = buildSpawn(command, args)
-    const child = spawn(plan.command, plan.args, { stdio: 'ignore' })
+    // mpv explains failures on stderr; without it a crash is just a closed
+    // socket. Keep the tail in memory so the notice can carry the reason.
+    const child = spawn(plan.command, plan.args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    this.mpvStderr = ''
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      this.mpvStderr = (this.mpvStderr + chunk).slice(-8000)
+    })
     this.process = child
     this.minimizedWindow = mode === 'window' || this.minimizeWindow
     this.windowPrewarmed = mode === 'window'
@@ -384,12 +418,24 @@ export class NativePlayer {
     })
     child.once('exit', (code, signal) => {
       if (this.process === child) this.process = null
-      this.log(`mpv exited (${signal ?? code ?? 'unknown'})`)
-      if (this.phase === 'starting') this.startAborted = 'mpv exited.'
-      this.loadWaiter?.reject(new Error('mpv exited.'))
+      const reason = signal ? `mpv crashed (${signal})` : `mpv exited (${code ?? 'unknown'})`
+      this.log(reason)
+      // A signal is the real story; a clean exit only adds detail when nothing
+      // more specific was reported first.
+      if (this.phase === 'starting' && (signal || !this.startAborted)) {
+        this.startAborted = this.mpvFailure(reason)
+      }
+      this.loadWaiter?.reject(new Error(this.mpvFailure(reason)))
       this.loadWaiter = null
-      if (!this.disposed && this.phase !== 'idle') this.finish(true, 'mpv exited.')
+      if (!this.disposed && this.phase !== 'idle') this.finish(true, this.mpvFailure(reason))
     })
+  }
+
+  /** `reason`, plus the best line mpv printed before dying. */
+  private mpvFailure(reason: string): string {
+    const base = reason.replace(/[.:;]+$/, '')
+    const line = mpvErrorLine(this.mpvStderr)
+    return line ? `${base}: ${line}` : base
   }
 
   private prepareRuntime(): void {
@@ -649,11 +695,14 @@ export class NativePlayer {
 
   private handleIpcClose(error?: Error): void {
     this.ipc = null
-    if (this.phase === 'starting') this.startAborted = 'mpv disconnected.'
-    this.loadWaiter?.reject(new Error('mpv disconnected.'))
+    const reason = this.mpvFailure('mpv disconnected')
+    // A crash usually closes the socket before the exit event arrives; keep
+    // whichever reason was set first instead of overwriting a more specific one.
+    if (this.phase === 'starting' && !this.startAborted) this.startAborted = reason
+    this.loadWaiter?.reject(new Error(reason))
     this.loadWaiter = null
     if (!this.disposed && this.phase !== 'idle') {
-      this.finish(true, error ? messageOf(error) : 'mpv disconnected.')
+      this.finish(true, error ? messageOf(error) : reason)
     }
   }
 
