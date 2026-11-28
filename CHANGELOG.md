@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Added **Settings → Library maintenance → Scan libraries**. It asks Jellyfin to
   rescan all libraries; the server removes items whose files are gone. The
