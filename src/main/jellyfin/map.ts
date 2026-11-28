@@ -25,9 +25,14 @@ export function backdropUrl(serverUrl: string, item: BaseItem, width = 1920): st
 }
 
 export function thumbUrl(serverUrl: string, item: BaseItem, width = 640): string | null {
-  const tag = item.ImageTags?.Thumb
-  if (item.Id && tag) {
-    return `${serverUrl}/Items/${encodeURIComponent(item.Id)}/Images/Thumb?tag=${encodeURIComponent(tag)}${quality(width)}`
+  const thumb = item.ImageTags?.Thumb
+  if (item.Id && thumb) {
+    return `${serverUrl}/Items/${encodeURIComponent(item.Id)}/Images/Thumb?tag=${encodeURIComponent(thumb)}${quality(width)}`
+  }
+  // Episodes usually have a unique Primary still but no Thumb. Prefer it before
+  // the series-level parent thumb, otherwise every episode shows the same image.
+  if (item.Id && item.ImageTags?.Primary) {
+    return primaryUrl(serverUrl, item, width)
   }
   if (item.ParentThumbItemId && item.ParentThumbImageTag) {
     return `${serverUrl}/Items/${encodeURIComponent(item.ParentThumbItemId)}/Images/Thumb?tag=${encodeURIComponent(item.ParentThumbImageTag)}${quality(width)}`

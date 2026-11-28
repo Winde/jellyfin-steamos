@@ -40,11 +40,28 @@ describe('item mapping', () => {
       ParentIndexNumber: 1,
       IndexNumber: 2,
       ImageTags: { Primary: 'ep-tag' },
+      ParentThumbItemId: 'series',
+      ParentThumbImageTag: 'series-thumb',
       UserData: { Played: true }
     })
     expect(card.shape).toBe('landscape')
     expect(card.subtitle).toBe('A Series · S1E02')
+    expect(card.image).toContain('/Items/ep/Images/Primary')
+    expect(card.image).toContain('tag=ep-tag')
+    expect(card.image).not.toContain('series-thumb')
     expect(card.watched).toBe(true)
+  })
+
+  it('falls back to the parent thumb only when the episode has no still', () => {
+    const card = toCard('http://media.local:8096', {
+      Id: 'ep',
+      Name: 'Pilot',
+      Type: 'Episode',
+      ParentThumbItemId: 'series',
+      ParentThumbImageTag: 'series-thumb'
+    })
+    expect(card.image).toContain('/Items/series/Images/Thumb')
+    expect(card.image).toContain('tag=series-thumb')
   })
 
   it('computes runtime and progress from ticks', () => {

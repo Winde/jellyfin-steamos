@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Episode cards now prefer the episode's own Jellyfin `Primary` image over the
+  series-level parent thumb. Episodes with a still image no longer all share the
+  same series thumbnail. If Jellyfin has no per-episode still, the series image is
+  still the only standard fallback.
+
 ## 0.6.3
 
 - The bundled mpv no longer opts into
