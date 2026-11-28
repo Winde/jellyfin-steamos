@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { localStreamUrl } from '@shared/sidecar'
 import type { PlaybackData } from '@shared/types'
 import { detectCapabilities } from '../lib/capabilities'
 import { errorMessage } from '../lib/errors'
@@ -52,7 +51,6 @@ export function useMediaSession({
   const lastItemRef = useRef<string | null>(null)
   const optionsRef = useRef(options)
   optionsRef.current = options
-  const localSeekRef = useRef<((seconds: number) => void) | null>(null)
   const onEndedRef = useRef(onEnded)
   onEndedRef.current = onEnded
   const onDirectPlayErrorRef = useRef(onDirectPlayError)
@@ -121,91 +119,26 @@ export function useMediaSession({
         : undefined
       : Math.round(start * 1000)
 
-    // The FFmpeg sidecar restarts its output timeline at the requested
-    // position. Until the first playback response arrives these stay at zero;
-    // local mode then maps the video's clock onto the item's absolute clock.
-    let localMode = false
-    let localOffset = 0
-    let localTotal = 0
-    let localPlayWhenReady = true
-    let localSeekTimer: number | undefined
-    let localSeekTarget = 0
-    let localLoadTimer: number | undefined
-
-    const armLocalLoadWatchdog = (timeoutMs: number): void => {
-      window.clearTimeout(localLoadTimer)
-      // A sidecar restart that produces no playable metadata is better served
-      // by the server path than by an endless spinner.
-      localLoadTimer = window.setTimeout(() => {
-        if (!cancelled && localMode && dataRef.current?.mode === 'local') {
-          onDirectPlayErrorRef.current?.()
-        }
-      }, timeoutMs)
-    }
-
-    const commitLocalSeek = (): void => {
-      localSeekTimer = undefined
-      const session = dataRef.current
-      if (!session || session.mode !== 'local') return
-      localOffset = localSeekTarget
-      currentRef.current = localSeekTarget
-      lastReportRef.current = localSeekTarget
-      setCurrent(localSeekTarget)
-      setLoading(true)
-      setError(null)
-      // The sidecar takes the absolute start as a query parameter and starts a
-      // fresh FFmpeg process there; the old request is torn down when the
-      // browser closes the previous media request.
-      video.src = localStreamUrl(session.url, localSeekTarget)
-      video.load()
-      armLocalLoadWatchdog(12_000)
-      if (localPlayWhenReady) void video.play().catch(() => {})
-    }
-
-    const localSeek = (target: number): void => {
-      const session = dataRef.current
-      if (!session || session.mode !== 'local') return
-      const total = localTotal || session.duration / 1000
-      const clamped = Math.max(0, Math.min(total, target))
-      if (localSeekTimer === undefined) {
-        // Hold the old stream still while a d-pad repeat lands, so a held
-        // right/left does not spawn one FFmpeg process per repeat.
-        localPlayWhenReady = !video.paused
-        video.pause()
-      }
-      localSeekTarget = clamped
-      currentRef.current = clamped
-      setCurrent(clamped)
-      window.clearTimeout(localSeekTimer)
-      localSeekTimer = window.setTimeout(commitLocalSeek, 300)
-    }
-    localSeekRef.current = localSeek
-
     const onLoaded = (): void => {
       if (cancelled) return
-      const total = localMode
-        ? localTotal
-        : Number.isFinite(video.duration)
-          ? video.duration
-          : 0
+      const total = Number.isFinite(video.duration) ? video.duration : 0
       setDuration(total)
-      // Local mode already starts the FFmpeg output at the requested position;
-      // seeking the element would skip that much again.
-      if (!localMode && start > 5 && start < total) video.currentTime = start
-      if (!localMode || localPlayWhenReady) void video.play().catch(() => {})
+      // Seek only to a position inside the stream. A value beyond the loaded
+      // duration belongs to the item, not this transcode's timeline, and the
+      // server has already started the stream at that offset.
+      if (start > 5 && start < total) video.currentTime = start
+      void video.play().catch(() => {})
       setLoading(false)
-      window.clearTimeout(localLoadTimer)
-      report(localMode && !localPlayWhenReady)
+      report(false)
     }
     const onTime = (): void => {
       if (cancelled) return
-      const position = localMode ? localOffset + video.currentTime : video.currentTime
-      currentRef.current = position
-      setCurrent(position)
-      if (!startedRef.current) report(false, position)
-      if (Math.abs(position - lastReportRef.current) >= 10) {
-        lastReportRef.current = position
-        report(video.paused, position)
+      currentRef.current = video.currentTime
+      setCurrent(video.currentTime)
+      if (!startedRef.current) report(false, video.currentTime)
+      if (Math.abs(video.currentTime - lastReportRef.current) >= 10) {
+        lastReportRef.current = video.currentTime
+        report(video.paused, video.currentTime)
       }
     }
     const onPlay = (): void => {
@@ -223,16 +156,14 @@ export function useMediaSession({
       if (cancelled) return
       setEnded(true)
       setPlaying(false)
-      report(true, localMode ? localTotal : video.duration)
+      report(true, video.duration)
       onEndedRef.current?.()
     }
     const onError = (): void => {
       if (cancelled) return
-      // Matroska can report "maybe" and still fail on some machines, and a
-      // sidecar stream can fail mid-play. Retry the same position through the
-      // server's transcoder instead of dead-ending.
-      const mode = dataRef.current?.mode
-      if ((mode === 'direct' || mode === 'local') && !directRetried) {
+      // Matroska can report "maybe" and still fail on some machines. Retry the
+      // same position through the server's transcoder instead of dead-ending.
+      if (dataRef.current?.mode === 'direct' && !directRetried) {
         directRetried = true
         onDirectPlayErrorRef.current?.()
         return
@@ -240,9 +171,7 @@ export function useMediaSession({
       setError('This video could not be played.')
     }
     const onVolume = (): void => {
-      if (cancelled) return
-      const position = localMode ? localOffset + video.currentTime : video.currentTime
-      report(video.paused, position)
+      if (!cancelled) report(video.paused, video.currentTime)
     }
     video.addEventListener('loadedmetadata', onLoaded)
     video.addEventListener('timeupdate', onTime)
@@ -269,16 +198,7 @@ export function useMediaSession({
           return
         }
         // The main process owns the fallback to the account's saved position.
-        // Local playback reports the absolute position where FFmpeg started.
-        if (playback.mode === 'local') {
-          localMode = true
-          localOffset = (playback.timelineOffsetMs ?? playback.resumeAt) / 1000
-          localTotal = playback.duration / 1000
-          start = localOffset
-          currentRef.current = start
-          lastReportRef.current = start
-          setCurrent(start)
-        } else if (isNewItem) {
+        if (isNewItem) {
           start = explicitStart ?? playback.resumeAt / 1000
           currentRef.current = start
           lastReportRef.current = start
@@ -287,10 +207,7 @@ export function useMediaSession({
         dataRef.current = playback
         setData(playback)
         setDuration(playback.duration / 1000)
-        if (playback.mode === 'local') {
-          video.src = localStreamUrl(playback.url, localOffset)
-          armLocalLoadWatchdog(25_000)
-        } else if (playback.mode === 'hls') {
+        if (playback.mode === 'hls') {
           const mod = await import('hls.js')
           if (cancelled) return
           const Hls = mod.default
@@ -324,21 +241,15 @@ export function useMediaSession({
 
     return () => {
       cancelled = true
-      localSeekRef.current = null
-      window.clearTimeout(localSeekTimer)
-      window.clearTimeout(localLoadTimer)
       const session = dataRef.current
       if (session && !stopSentRef.current) {
         stopSentRef.current = true
-        const position = localMode
-          ? localOffset + (Number.isFinite(video.currentTime) ? video.currentTime : 0)
-          : video.currentTime || currentRef.current
         void window.jellyfin.playback
           .stop({
             itemId: session.itemId,
             mediaSourceId: session.mediaSourceId,
             playSessionId: session.playSessionId,
-            positionMs: Math.round(position * 1000)
+            positionMs: Math.round((video.currentTime || currentRef.current) * 1000)
           })
           .catch(() => {})
         void window.jellyfin.playback.flush().catch(() => {})
@@ -377,10 +288,6 @@ export function useMediaSession({
   const seekTo = useCallback((seconds: number): void => {
     const video = videoRef.current
     if (!video) return
-    if (dataRef.current?.mode === 'local') {
-      localSeekRef.current?.(seconds)
-      return
-    }
     const total = Number.isFinite(video.duration) ? video.duration : 0
     video.currentTime = total ? Math.max(0, Math.min(total, seconds)) : Math.max(0, seconds)
     currentRef.current = video.currentTime
@@ -389,7 +296,9 @@ export function useMediaSession({
 
   const seekBy = useCallback(
     (delta: number): void => {
-      seekTo(currentRef.current + delta)
+      const video = videoRef.current
+      if (!video) return
+      seekTo(video.currentTime + delta)
     },
     [seekTo]
   )

@@ -80,8 +80,7 @@ const IMAGE_SUBTITLE_CODECS = new Set(['pgssub', 'pgs', 'dvdsub', 'vobsub', 'dvb
 export function buildDeviceProfile(
   capabilities: PlaybackCapabilities = DEFAULT_CAPABILITIES,
   maxBitrate = 120_000_000,
-  hdrAllowed = false,
-  audioSidecar = false
+  hdrAllowed = false
 ): DeviceProfile {
   // Older callers and tests may not set h264; the renderer always does. Treat
   // only an explicit false as "cannot play H.264".
@@ -103,11 +102,9 @@ export function buildDeviceProfile(
     'flac',
     'vorbis',
     capabilities.ac3 && 'ac3',
-    capabilities.eac3 && 'eac3',
-    ...(audioSidecar ? ['ac3', 'eac3', 'dca', 'dts', 'truehd'] : [])
+    capabilities.eac3 && 'eac3'
   ]
-    .filter((codec): codec is string => Boolean(codec))
-    .filter((codec, index, all) => all.indexOf(codec) === index)
+    .filter(Boolean)
     .join(',')
 
   const directPlayProfiles: DirectPlayProfile[] = []

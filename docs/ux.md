@@ -325,8 +325,6 @@ Search
 - The quality menu shows the current stream method (`Direct play` / `Direct
   stream` / `Transcoding`) separately from `Auto`; `Auto` uses the maximum
   bitrate from Settings, not a forced transcode.
-- With the FFmpeg backend, a local-audio stream reads `Direct play · local
-  audio`. Seeking restarts the local stream at the target position.
 
 ## 9. Onboarding and settings
 
@@ -365,10 +363,6 @@ A normal screen in the stack with a vertical list of rows (not a modal):
 
 - **Playback**
   - Maximum bitrate: 4 / 8 / 12 / 20 / 40 / 80 / 120 Mbps or No limit.
-  - Playback engine: **Web** uses Chromium for audio; **FFmpeg** runs the
-    bundled FFmpeg as a separate local process to remux AC3/EAC3/DTS/TrueHD to
-    AAC while the video is copied. The FFmpeg option is disabled when the
-    bundled binary is missing, with the detected version and platform shown.
   - Autoplay next episode: on/off.
   - Preferred audio languages: an ordered list; the first matching track wins.
   - Preferred subtitle languages: an ordered list, each language with its own

@@ -5,7 +5,6 @@ release/
 dist/
 coverage/
 .vite/
-build/ffmpeg/
 *.tsbuildinfo
 *.log
 

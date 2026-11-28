@@ -40,8 +40,6 @@ artwork.
 ## Third-party libraries
 
 - [Electron](https://www.electronjs.org/)
-- [FFmpeg](https://ffmpeg.org/) — LGPL v3 audio sidecar build, see
-  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 - [React](https://react.dev/)
 - [electron-vite](https://electron-vite.org/)
 - [hls.js](https://github.com/video-dev/hls.js)

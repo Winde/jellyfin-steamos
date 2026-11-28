@@ -180,15 +180,6 @@ export interface PlaybackCapabilities {
   maxAudioChannels?: number
 }
 
-/** The media pipeline selected in Settings. */
-export type PlayerBackend = 'web' | 'ffmpeg'
-
-export interface SidecarInfo {
-  available: boolean
-  version: string | null
-  platform: string
-}
-
 /** The primary display's HDR-related signals. */
 export interface DisplayInfo {
   hdr: boolean
@@ -205,8 +196,6 @@ export interface PlaybackOptions {
   maxBitrate?: number
   forceTranscode?: boolean
   capabilities?: PlaybackCapabilities
-  /** Internal fallback: never use the local audio sidecar for this request. */
-  disableSidecar?: boolean
 }
 
 export type PlayMethod = 'DirectPlay' | 'DirectStream' | 'Transcode'
@@ -220,12 +209,8 @@ export interface PlaybackData {
   duration: number
   /** milliseconds */
   resumeAt: number
-  mode: 'direct' | 'hls' | 'local'
+  mode: 'direct' | 'hls'
   url: string
-  /** For local mode: the absolute position where the local stream starts. */
-  timelineOffsetMs?: number
-  /** True when the FFmpeg sidecar is feeding the player. */
-  localAudio?: boolean
   playSessionId: string
   mediaSourceId: string
   playMethod: PlayMethod
@@ -289,8 +274,6 @@ export interface SubtitleLanguagePreference {
 export interface Settings {
   maxBitrate: number
   autoplayNext: boolean
-  /** Web uses Chromium for audio; ffmpeg remuxes unsupported audio locally. */
-  playerBackend: PlayerBackend
   /** Ordered audio language codes; the first matching track wins. */
   preferredAudioLanguages: string[]
   /** Ordered subtitle languages, each with its own auto-enable flag. */
@@ -353,8 +336,6 @@ export interface JellyfinApi {
     initialItem(): Promise<string | null>
     /** The primary display's HDR signals and a short summary. */
     displayInfo(): Promise<DisplayInfo>
-    /** Whether the bundled FFmpeg sidecar is present and runnable. */
-    sidecarInfo(): Promise<SidecarInfo>
   }
   settings: {
     get(): Promise<Settings>

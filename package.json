@@ -1,6 +1,6 @@
 {
   "name": "jellyfin-tv",
-  "version": "0.4.0",
+  "version": "0.3.0",
   "description": "Unofficial, TV-first Jellyfin client for Linux and SteamOS",
   "desktopName": "jellyfin-tv.desktop",
   "main": "./out/main/index.js",
@@ -17,12 +17,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:live": "node scripts/live-check.mjs",
-    "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "verify": "npm run typecheck && npm test",
     "notes": "node scripts/release-notes.mjs",
-    "build:win": "npm run fetch:ffmpeg -- --platform=win32 && npm run build && electron-builder --win",
-    "build:linux": "npm run fetch:ffmpeg -- --platform=linux && npm run build && electron-builder --linux"
+    "build:win": "npm run build && electron-builder --win",
+    "build:linux": "npm run build && electron-builder --linux"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

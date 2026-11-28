@@ -24,7 +24,6 @@ export function SettingsScreen({
   const { data, error } = useAsync(() => window.jellyfin.settings.get(), [])
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
   const display = useAsync(() => window.jellyfin.app.displayInfo(), [])
-  const sidecar = useAsync(() => window.jellyfin.app.sidecarInfo(), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -194,53 +193,6 @@ export function SettingsScreen({
               subtitles. In the player, Auto uses this limit; a chosen value overrides it for that
               playback.
             </p>
-          </section>
-
-          <section className="settings__section">
-            <h2 className="settings__title">Playback engine</h2>
-            <div className="tabs" data-focus-row>
-              <button
-                type="button"
-                className={`tab${current?.playerBackend !== 'ffmpeg' ? ' is-active' : ''}`}
-                data-focus
-                tabIndex={-1}
-                aria-pressed={current?.playerBackend !== 'ffmpeg'}
-                disabled={!current}
-                onClick={() => void update({ playerBackend: 'web' })}
-              >
-                Web
-              </button>
-              <button
-                type="button"
-                className={`tab${current?.playerBackend === 'ffmpeg' ? ' is-active' : ''}`}
-                data-focus
-                tabIndex={-1}
-                aria-pressed={current?.playerBackend === 'ffmpeg'}
-                disabled={!current || !sidecar.data?.available}
-                onClick={() => void update({ playerBackend: 'ffmpeg' })}
-              >
-                FFmpeg
-              </button>
-            </div>
-            <p className="settings__hint">
-              Web plays audio through Chromium, so the server transcodes AC3, EAC3, DTS and TrueHD.
-              FFmpeg remuxes those tracks to AAC on this device while copying the video, which
-              raises server DirectPlay. Both engines use Chromium for video.
-            </p>
-            <p className="settings__hint">
-              {sidecar.data
-                ? sidecar.data.available
-                  ? `FFmpeg ${sidecar.data.version ?? 'ready'} · ${
-                      sidecar.data.platform === 'win32' ? 'Windows' : 'Linux'
-                    }.`
-                  : 'The bundled FFmpeg was not found. Web is used until it is installed.'
-                : 'Checking for the bundled FFmpeg…'}
-            </p>
-            {current?.playerBackend === 'ffmpeg' && sidecar.data && !sidecar.data.available ? (
-              <p className="settings__hint">
-                FFmpeg is selected but unavailable; playback falls back to Web automatically.
-              </p>
-            ) : null}
           </section>
 
           <section className="settings__section">

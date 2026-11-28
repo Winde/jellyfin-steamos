@@ -25,18 +25,12 @@ asar: true
 
 win:
   icon: build/icon.png
-  extraResources:
-    - from: build/ffmpeg/win/ffmpeg.exe
-      to: ffmpeg/ffmpeg.exe
   target:
     - nsis
     - portable
 
 linux:
   icon: build/icon.png
-  extraResources:
-    - from: build/ffmpeg/linux/ffmpeg
-      to: ffmpeg/ffmpeg
   target:
     - AppImage
   category: AudioVideo

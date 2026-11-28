@@ -30,13 +30,7 @@ download or reach an app's update check.
 | Platform | Artifacts |
 |---|---|
 | Linux x64 | `Jellyfin-TV-<version>-x86_64.AppImage`, `install.sh`, `steam-art.zip` |
-| Windows x64 | `Jellyfin TV-<version>-x64-setup.exe`, `Jellyfin TV-<version>-x64-portable.exe` |
 | all | `SHA256SUMS.txt` |
-
-Both desktop packages include the pinned LGPL FFmpeg sidecar under
-`resources/ffmpeg/`; the workflow downloads it with a SHA-256 check before
-packaging. Windows has no in-app updater yet, so its artifacts are a manual
-install.
 
 The AppImage is the runnable artifact. `install.sh` downloads it, verifies the
 checksum, installs it under `~/Applications` and adds the Steam shortcut;
@@ -89,9 +83,9 @@ npm run notes -- v0.1.1 v0.2.0   # explicit range
 
 4. Watch **Actions**, then **Release**. The run fails before building unless the
    tag is semver, on `main`, the only release tag on that commit, and agrees
-   with `package.json`. It then runs `npm run verify`, builds the AppImage and
-   the Windows packages, creates the release as a draft, attaches the assets and
-   `SHA256SUMS.txt`, and publishes it.
+   with `package.json`. It then runs `npm run verify`, builds the AppImage,
+   creates the release as a draft, attaches the assets and `SHA256SUMS.txt`, and
+   publishes it.
 
 The release is created after the build passes and published last, so a failed
 build leaves no release, and a release is never visible without its assets.
@@ -116,7 +110,7 @@ installed builds never see it.
    ```
 
 3. Run **Actions**, then **Release**, with `dry_run` on, from the commit.
-4. Download the `linux` and `windows` artifacts from the run.
+4. Download the `linux` artifact from the run.
 5. Install and run the AppImage on a Steam Machine or Deck: sign in, play a
    video, use the controller. See [install-steamos.md](install-steamos.md).
 6. If the build is not what you want, fix it and, if you tagged it, delete the
@@ -192,6 +186,5 @@ or build from the tag.
 - [ ] `npm run verify` passes
 - [ ] `dry_run` workflow passed on the commit or a prerelease of it
 - [ ] AppImage installs and plays a video on a Steam Machine
-- [ ] FFmpeg backend plays an EAC3 item, seeks and falls back to Web (SteamOS)
-- [ ] tag pushed; run green; release has the AppImage, install.sh,
-      steam-art.zip, Windows packages and SHA256SUMS.txt
+- [ ] tag pushed; run green; release has the AppImage, `install.sh`,
+      `steam-art.zip` and `SHA256SUMS.txt`

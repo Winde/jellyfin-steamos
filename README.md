@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.4.0.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.3.0.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched.
 
 ## Run it
@@ -13,7 +13,6 @@ Requires Node.js 22.12 or newer.
 
 ```bash
 npm install
-npm run fetch:ffmpeg   # pinned LGPL FFmpeg for the audio sidecar
 npm run dev
 ```
 
@@ -67,7 +66,7 @@ controller layout, updates and troubleshooting.
 Once installed, **Check for updates** at the foot of the left rail downloads and
 verifies a new AppImage and asks you to reopen the app from Steam.
 
-## What works in 0.4.0
+## What works in 0.3.0
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,
@@ -81,11 +80,6 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Direct play for MP4 and MKV when the runtime probe supports them; fMP4 HLS
   remux for HEVC/AV1/VP9; codec, level and HDR-aware device profile. The player
   reports Direct play, Direct stream and Transcode separately.
-- Settings → Playback engine: **Web** uses Chromium audio; **FFmpeg** runs the
-  bundled LGPL FFmpeg beside the app to remux AC3/EAC3/DTS/TrueHD to AAC while
-  copying the video. The server then reports DirectPlay for audio that
-  Chromium alone would force into a server transcode. Video still renders in
-  Chromium, and a failure falls back to Web.
 - Preferred audio and subtitle languages with precedence; each subtitle language
   can be set to turn on automatically. With no preference, the server default
   applies.
@@ -133,12 +127,11 @@ main process
   SessionStore         server + user + token + device id (safeStorage)
   ProgressQueue        batched /Sessions/Playing/* reports, disk-backed
   HomeStore/PageStore  account-scoped caches, atomic writes
-  sidecar              local HTTP + FFmpeg audio remux (optional backend)
         │ IPC
 renderer (React)        ▼
   focus engine          spatial navigation from d-pad / stick / arrows
   screens               onboarding, home, browse, search, detail, settings
-  player                direct MKV/MP4, local FFmpeg audio, or hls.js HLS
+  hls.js                transcoded HLS playback
 ```
 
 The renderer never talks to the Jellyfin API. Authentication, library reads,
@@ -151,9 +144,8 @@ documented exception is the media URL itself, which Chromium needs to play.
   Live TV/DVR or SyncPlay yet.
 - One stored account per install. Switching user means signing out and in.
 - HEVC/MKV direct play depends on the runtime codec/container probe. MKV is
-  advertised when Chromium can play it. With the FFmpeg backend, AC3/EAC3/DTS/
-  TrueHD audio is remuxed locally; on the Web backend those tracks still force
-  a server audio transcode.
+  advertised when Chromium can play it; EAC3/AC3/DTS/TrueHD still transcode
+  audio because Chromium cannot decode them.
 - Updates are a manual **Check for updates**; nothing installs silently.
 - 4K/HDR direct play depends on the display's HDR support and Chromium's codec
   support; trickplay thumbnails are follow-ups.

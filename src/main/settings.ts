@@ -19,7 +19,6 @@ type StoredSettings = Partial<Settings> & {
 const DEFAULTS: Settings = {
   maxBitrate: 120_000_000,
   autoplayNext: true,
-  playerBackend: 'web',
   preferredAudioLanguages: [],
   preferredSubtitleLanguages: [],
   homeOrder: [...DEFAULT_HOME_ORDER],
@@ -49,7 +48,6 @@ export class SettingsStore {
             : DEFAULTS.maxBitrate,
         autoplayNext:
           typeof raw.autoplayNext === 'boolean' ? raw.autoplayNext : DEFAULTS.autoplayNext,
-        playerBackend: raw.playerBackend === 'ffmpeg' ? 'ffmpeg' : 'web',
         preferredAudioLanguages: normalizeLanguagePreferences(
           raw.preferredAudioLanguages,
           raw.preferredAudioLanguage
@@ -79,9 +77,6 @@ export class SettingsStore {
     merged.homeOrder = normalizeHomeOrder(merged.homeOrder)
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
     merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
-    if (merged.playerBackend !== 'web' && merged.playerBackend !== 'ffmpeg') {
-      merged.playerBackend = 'web'
-    }
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)
     merged.preferredSubtitleLanguages = normalizeSubtitlePreferences(
       merged.preferredSubtitleLanguages

@@ -212,7 +212,6 @@ Same three-layer split as Beacon:
 │    ProgressQueue       batched /Sessions/Playing/*, disk-backed        │
 │    UserDataService     favourites, played/unplayed, resume             │
 │    HomeStore/PageStore disk caches, account-scoped                     │
-│    FFmpeg sidecar      local HTTP + audio remux, optional backend      │
 │                          │ IPC                                          │
 │  renderer (React)        ▼                                             │
 │    focus engine        spatial navigation from d-pad / stick / arrows  │

@@ -403,27 +403,7 @@ tracks. For text subtitles with `DeliveryMethod: "External"`, load
 `api_key` if it is missing. For image subtitles, request burn-in through
 `SubtitleStreamIndex` and do not draw a `<track>`.
 
-### 5.5 Local FFmpeg audio sidecar
-
-When the FFmpeg backend is enabled, the device profile may advertise AC3, EAC3,
-DTS and TrueHD as direct-play audio even though Chromium cannot decode them.
-The client then:
-
-1. Requests the original stream with the static URL above.
-2. Runs FFmpeg locally with `-c:v copy` and `-c:a aac -f mp4`, reading the
-   original URL through a loopback HTTP proxy so the token stays in main.
-3. Plays the local fMP4 URL in Chromium and reports `PlayMethod: "DirectPlay"`
-   because no server video or audio work happens.
-
-This is only safe when the video codec is one Chromium can decode, the range is
-SDR (or HDR is allowed), and no image subtitle is selected. The source container
-does not need to be playable by Chromium; FFmpeg remuxes it. The app exposes
-`?start=<seconds>` on the local URL, restarts FFmpeg at that position on seek,
-and converts the local stream clock back to the item's absolute position for
-progress reports. A sidecar failure falls back to the normal server path with
-the sidecar codecs removed from the profile.
-
-### 5.6 Progress reporting
+### 5.5 Progress reporting
 
 Ticks: **1 ms = 10,000 ticks**. Convert all positions with `Math.round(ms * 10_000)`.
 
