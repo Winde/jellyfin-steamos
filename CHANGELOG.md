@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.3
+
+- The bundled mpv no longer opts into
+  `VK_KHR_internally_synchronized_queues`. Gamescope's WSI layer on SteamOS
+  3.8.x aborts (`vkroots.h:129: assert(obj)`) when an app creates queues with
+  that flag, which killed native playback in Game Mode with SIGABRT. HDR,
+  VAAPI and gpu-next are unaffected; the flag is only a queue-locking
+  optimisation.
+
 ## 0.6.2
 
 - The native failure notice now shows the error nearest mpv's death instead of
