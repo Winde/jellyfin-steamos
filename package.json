@@ -1,6 +1,6 @@
 {
   "name": "jellyfin-tv",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Unofficial, TV-first Jellyfin client for Linux and SteamOS",
   "desktopName": "jellyfin-tv.desktop",
   "main": "./out/main/index.js",
@@ -21,7 +21,10 @@
     "verify": "npm run typecheck && npm test",
     "notes": "node scripts/release-notes.mjs",
     "build:win": "npm run build && electron-builder --win",
-    "build:linux": "npm run build && electron-builder --linux"
+    "mpv:build": "bash packaging/mpv/build.sh",
+    "mpv:check": "node packaging/mpv/versions.mjs check",
+    "mpv:update": "node packaging/mpv/versions.mjs update",
+    "build:linux": "npm run mpv:build && npm run build && electron-builder --linux"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
