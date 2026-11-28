@@ -364,6 +364,8 @@ export interface JellyfinApi {
   library: {
     /** Ask Jellyfin to scan all libraries (administrator only). */
     scan(): Promise<LibraryScanResult>
+    /** Ask Jellyfin to refresh metadata/images for all libraries (administrator only). */
+    refreshMetadata(): Promise<LibraryScanResult>
   }
   favourites: {
     toggle(itemId: string, on: boolean): Promise<boolean>

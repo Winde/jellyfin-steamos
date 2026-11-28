@@ -32,6 +32,9 @@ export function SettingsScreen({
   const [scanning, setScanning] = useState(false)
   const [scanMessage, setScanMessage] = useState<string | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
+  const [refreshingMetadata, setRefreshingMetadata] = useState(false)
+  const [metadataMessage, setMetadataMessage] = useState<string | null>(null)
+  const [metadataError, setMetadataError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<string | null>(null)
   const focusedOnce = useRef(false)
@@ -122,6 +125,21 @@ export function SettingsScreen({
       setScanError(errorMessage(reason, 'Could not start the library scan.'))
     } finally {
       setScanning(false)
+    }
+  }
+
+  const refreshMetadata = async (): Promise<void> => {
+    setRefreshingMetadata(true)
+    setMetadataError(null)
+    setMetadataMessage(null)
+    try {
+      const result = await window.jellyfin.library.refreshMetadata()
+      if (result.started) setMetadataMessage(result.message)
+      else setMetadataError(result.message)
+    } catch (reason) {
+      setMetadataError(errorMessage(reason, 'Could not start the metadata refresh.'))
+    } finally {
+      setRefreshingMetadata(false)
     }
   }
 
@@ -639,15 +657,34 @@ export function SettingsScreen({
                 className="tab"
                 data-focus
                 tabIndex={-1}
-                disabled={!current || scanning}
+                disabled={!current || scanning || refreshingMetadata}
                 aria-busy={scanning}
                 onClick={() => void scanLibraries()}
               >
                 {scanning ? 'Starting scan…' : 'Scan libraries'}
               </button>
+              <button
+                type="button"
+                className="tab"
+                data-focus
+                tabIndex={-1}
+                disabled={!current || scanning || refreshingMetadata}
+                aria-busy={refreshingMetadata}
+                onClick={() => void refreshMetadata()}
+              >
+                {refreshingMetadata ? 'Starting refresh…' : 'Refresh metadata'}
+              </button>
             </div>
+            <p className="settings__hint">
+              Refresh metadata is separate from a scan. It re-fetches metadata and replaces existing
+              images from the provider for every library, which can take several minutes and may
+              overwrite custom images. For a single series, Jellyfin&apos;s dashboard is more
+              targeted.
+            </p>
             {scanMessage ? <p className="settings__hint">{scanMessage}</p> : null}
+            {metadataMessage ? <p className="settings__hint">{metadataMessage}</p> : null}
             {scanError ? <ErrorNote>{scanError}</ErrorNote> : null}
+            {metadataError ? <ErrorNote>{metadataError}</ErrorNote> : null}
           </section>
 
           <section className="settings__section">

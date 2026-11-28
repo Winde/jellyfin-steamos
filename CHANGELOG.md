@@ -6,6 +6,9 @@
   series-level parent thumb. Episodes with a still image no longer all share the
   same series thumbnail. If Jellyfin has no per-episode still, the series image is
   still the only standard fallback.
+- Settings → Library maintenance now also has **Refresh metadata**. It asks
+  Jellyfin to refresh metadata and replace images for every library
+  (administrator only), separately from the missing-file scan.
 
 ## 0.6.3
 

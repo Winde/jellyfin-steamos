@@ -173,6 +173,7 @@ export function registerIpc(): void {
   ipcMain.handle('catalog:cachedItem', (_event, id: string) => client.cachedItem(id))
   ipcMain.handle('catalog:search', (_event, query: string) => client.search(query))
   ipcMain.handle('library:scan', () => client.scanLibraries())
+  ipcMain.handle('library:refreshMetadata', () => client.refreshMetadata())
 
   ipcMain.handle('favourites:toggle', (_event, itemId: string, on: boolean) =>
     client.toggleFavourite(itemId, on)

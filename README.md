@@ -122,7 +122,9 @@ prewarm, security and current limits.
   Libraries.
 - **Settings → Library maintenance → Scan libraries** asks Jellyfin to rescan all
   libraries and remove items whose files are gone. The server does the check;
-  the client cannot inspect its filesystem. Requires an administrator account.
+  the client cannot inspect its filesystem. **Refresh metadata** is a separate
+  administrator action that re-fetches metadata and replaces images for every
+  library; it can take several minutes and may overwrite custom images.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
   Settings shows the Electron display, Chromium media-query, session and
   Wayland signals, and Force HDR lets a SteamOS display be tested anyway.

@@ -395,6 +395,9 @@ A normal screen in the stack with a vertical list of rows (not a modal):
   - **Scan libraries** asks Jellyfin to rescan all libraries. The server removes
     items whose files are gone when the scan completes; the client cannot read
     the server filesystem. Requires an administrator account.
+  - **Refresh metadata** re-fetches metadata and replaces existing images from
+    the provider for every library. It is separate from a scan, can take several
+    minutes, and may overwrite custom images. Requires an administrator account.
   - Live updates or **Refresh content** apply the result.
 - **Account**
   - Current user and server. Sign out lives in the left menu.

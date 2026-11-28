@@ -398,6 +398,42 @@ export class JellyfinClient {
     }
   }
 
+  async refreshMetadata(): Promise<LibraryScanResult> {
+    const session = this.requireSession()
+    try {
+      const views = await this.views()
+      if (!views.length) {
+        return { started: false, message: 'No libraries are visible to this account.' }
+      }
+      for (const view of views) {
+        await this.request<void>(
+          session.serverUrl,
+          `/Items/${encodeURIComponent(view.id)}/Refresh${query({
+            recursive: true,
+            metadataRefreshMode: 'FullRefresh',
+            imageRefreshMode: 'FullRefresh',
+            replaceAllMetadata: false,
+            replaceAllImages: true
+          })}`,
+          { method: 'POST', token: session.token }
+        )
+      }
+      return {
+        started: true,
+        message:
+          'Metadata and image refresh requested for all libraries. This can take several minutes.'
+      }
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        return {
+          started: false,
+          message: 'A Jellyfin administrator account is required to refresh metadata.'
+        }
+      }
+      throw error
+    }
+  }
+
   async browse(): Promise<BrowseData> {
     return { libraries: await this.views() }
   }
