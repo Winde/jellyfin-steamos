@@ -9,6 +9,8 @@
 - Settings → Library maintenance now also has **Refresh metadata**. It asks
   Jellyfin to refresh metadata and replace images for every library
   (administrator only), separately from the missing-file scan.
+- Movie, series and episode detail pages now have **Refresh metadata** for that
+  item. A series refresh is recursive, so its seasons and episodes are included.
 
 ## 0.6.3
 

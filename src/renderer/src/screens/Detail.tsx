@@ -51,8 +51,9 @@ export function Detail({
   const [expanded, setExpanded] = useState(false)
   const [favourite, setFavourite] = useState<boolean | null>(null)
   const [watched, setWatched] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState<'favourite' | 'watched' | null>(null)
+  const [busy, setBusy] = useState<'favourite' | 'watched' | 'refresh' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
   const placed = useRef(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -61,6 +62,7 @@ export function Detail({
     setExpanded(false)
     setFavourite(null)
     setWatched(null)
+    setActionMessage(null)
   }, [itemId, data])
 
   useEffect(() => {
@@ -146,6 +148,22 @@ export function Detail({
     } catch (reason) {
       setWatched(null)
       setActionError(errorMessage(reason, 'Could not change the watched state.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const refreshMetadata = async (): Promise<void> => {
+    if (busy) return
+    setBusy('refresh')
+    setActionError(null)
+    setActionMessage(null)
+    try {
+      const result = await window.jellyfin.library.refreshItem(data.id)
+      if (result.started) setActionMessage(result.message)
+      else setActionError(result.message)
+    } catch (reason) {
+      setActionError(errorMessage(reason, 'Could not refresh metadata.'))
     } finally {
       setBusy(null)
     }
@@ -264,7 +282,20 @@ export function Detail({
                 {isWatched ? 'Mark unwatched' : 'Mark watched'}
               </button>
             ) : null}
+            {data.kind === 'movie' || data.kind === 'series' || data.kind === 'episode' ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() => void refreshMetadata()}
+                disabled={busy === 'refresh'}
+              >
+                {busy === 'refresh' ? 'Refreshing…' : 'Refresh metadata'}
+              </button>
+            ) : null}
           </div>
+          {actionMessage ? <p className="page-head__sub">{actionMessage}</p> : null}
           {actionError ? <ErrorNote>{actionError}</ErrorNote> : null}
         </div>
       </header>

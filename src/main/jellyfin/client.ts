@@ -399,24 +399,13 @@ export class JellyfinClient {
   }
 
   async refreshMetadata(): Promise<LibraryScanResult> {
-    const session = this.requireSession()
     try {
       const views = await this.views()
       if (!views.length) {
         return { started: false, message: 'No libraries are visible to this account.' }
       }
       for (const view of views) {
-        await this.request<void>(
-          session.serverUrl,
-          `/Items/${encodeURIComponent(view.id)}/Refresh${query({
-            recursive: true,
-            metadataRefreshMode: 'FullRefresh',
-            imageRefreshMode: 'FullRefresh',
-            replaceAllMetadata: false,
-            replaceAllImages: true
-          })}`,
-          { method: 'POST', token: session.token }
-        )
+        await this.refreshItem(view.id)
       }
       return {
         started: true,
@@ -432,6 +421,39 @@ export class JellyfinClient {
       }
       throw error
     }
+  }
+
+  async refreshItemMetadata(itemId: string): Promise<LibraryScanResult> {
+    try {
+      await this.refreshItem(itemId)
+      return {
+        started: true,
+        message: 'Metadata and image refresh requested. This can take a moment.'
+      }
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        return {
+          started: false,
+          message: 'A Jellyfin administrator account is required to refresh metadata.'
+        }
+      }
+      throw error
+    }
+  }
+
+  private async refreshItem(itemId: string): Promise<void> {
+    const session = this.requireSession()
+    await this.request<void>(
+      session.serverUrl,
+      `/Items/${encodeURIComponent(itemId)}/Refresh${query({
+        recursive: true,
+        metadataRefreshMode: 'FullRefresh',
+        imageRefreshMode: 'FullRefresh',
+        replaceAllMetadata: false,
+        replaceAllImages: true
+      })}`,
+      { method: 'POST', token: session.token }
+    )
   }
 
   async browse(): Promise<BrowseData> {

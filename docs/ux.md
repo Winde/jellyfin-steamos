@@ -203,6 +203,8 @@ Sort   [Newest] [Oldest] [A-Z] [Z-A]               ← sort row
 - The header is pinned; only the rows scroll. The backdrop fades into the page
   background.
 - See More expands the overview in place; it does not open a dialog.
+- **Refresh metadata** asks Jellyfin to refresh this movie and replace its
+  images. It is administrator-only and separate from a library scan.
 
 ### 6.2 Series
 
@@ -225,6 +227,8 @@ Overview ... See More
   remembered while the page is mounted.
 - Episode tiles are landscape: thumbnail, `S2E4 · Title`, runtime. Watched
   episodes are dimmed with a check; the resume episode shows a progress bar.
+- **Refresh metadata** on a series refreshes the series and, recursively, its
+  seasons and episodes. On an episode, it refreshes only that episode.
 - Initial focus: season tab row if there is more than one season, else the first
   episode.
 - Selecting an episode opens the episode page (mirroring Beacon's content page)

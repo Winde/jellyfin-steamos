@@ -366,6 +366,8 @@ export interface JellyfinApi {
     scan(): Promise<LibraryScanResult>
     /** Ask Jellyfin to refresh metadata/images for all libraries (administrator only). */
     refreshMetadata(): Promise<LibraryScanResult>
+    /** Ask Jellyfin to refresh metadata/images for one movie, series or episode. */
+    refreshItem(itemId: string): Promise<LibraryScanResult>
   }
   favourites: {
     toggle(itemId: string, on: boolean): Promise<boolean>

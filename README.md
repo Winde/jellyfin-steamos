@@ -124,7 +124,9 @@ prewarm, security and current limits.
   libraries and remove items whose files are gone. The server does the check;
   the client cannot inspect its filesystem. **Refresh metadata** is a separate
   administrator action that re-fetches metadata and replaces images for every
-  library; it can take several minutes and may overwrite custom images.
+  library; it can take several minutes and may overwrite custom images. Movie,
+  series and episode detail pages also have a targeted **Refresh metadata**
+  action; a series refresh includes its seasons and episodes.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
   Settings shows the Electron display, Chromium media-query, session and
   Wayland signals, and Force HDR lets a SteamOS display be tested anyway.

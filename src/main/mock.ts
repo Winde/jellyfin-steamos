@@ -215,6 +215,10 @@ export function registerMockIpc(): void {
     started: true,
     message: 'Demo mode: a real Jellyfin server metadata refresh is not available.'
   }))
+  ipcMain.handle('library:refreshItem', () => ({
+    started: true,
+    message: 'Demo mode: a real Jellyfin server metadata refresh is not available.'
+  }))
 
   ipcMain.handle('favourites:toggle', (_event, _id: string, on: boolean) => on)
   ipcMain.handle('watch:mark', (_event, _id: string, watched: boolean) => watched)
