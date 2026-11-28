@@ -76,8 +76,9 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * The one line of mpv's stderr worth showing when it dies. X11 keysym noise is
- * dropped, the first real error wins, and URLs never reach the UI.
+ * The last thing mpv said that matters. Steam's overlay preload warning and X11
+ * keysym noise are dropped, the error nearest the death wins, and URLs never
+ * reach the UI.
  */
 export function mpvErrorLine(output: string): string {
   const lines = output
@@ -89,11 +90,29 @@ export function mpvErrorLine(output: string): string {
         .trim()
         .slice(0, 200)
     )
-    .filter((line) => line && !/Could not resolve keysym|^> Warning:/i.test(line))
-  const error = lines.find((line) =>
+    .filter(
+      (line) =>
+        line &&
+        !/Could not resolve keysym|^> Warning:|ld\.so: object .*LD_PRELOAD cannot be preloaded|wrong ELF class/i.test(
+          line
+        )
+    )
+  const errors = lines.filter((line) =>
     /error|fail|could not|cannot|not supported|unsupported|abort/i.test(line)
   )
-  return error ?? lines.at(-1) ?? ''
+  return errors.at(-1) ?? lines.at(-1) ?? ''
+}
+
+/**
+ * Steam preloads its overlay into every child it starts. In mpv that is at
+ * best a wrong-ELF warning and at worst a Vulkan hook it never asked for, so
+ * the child gets a clean preload list. Everything else is inherited.
+ */
+export function mpvEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (!env['LD_PRELOAD']) return env
+  const next = { ...env }
+  delete next['LD_PRELOAD']
+  return next
 }
 
 export class NativePlayer {
@@ -136,6 +155,11 @@ export class NativePlayer {
   private audioTrackIds = new Map<number, number>()
   private subtitleTrackIds = new Map<number, number>()
   private loadWaiter: LoadWaiter | null = null
+  /** Resolves once a dropped socket has been attributed to mpv's exit. */
+  private closeSettled: Promise<void> | null = null
+  private closeSettledResolve: (() => void) | null = null
+  /** start() is in flight and owns the failure notice. */
+  private startPending = false
   private progressStarted = false
   private progressTimer: NodeJS.Timeout | null = null
   private uiReadyWaiters = new Set<() => void>()
@@ -204,7 +228,10 @@ export class NativePlayer {
       return { ok: false, reason: 'Another video is already playing.' }
     }
     this.phase = 'starting'
+    this.startPending = true
     this.startAborted = null
+    this.closeSettled = null
+    this.closeSettledResolve = null
     this.stopReported = false
     this.clearProgress()
     this.log('start')
@@ -300,7 +327,11 @@ export class NativePlayer {
       this.startProgress()
       return { ok: true }
     } catch (error) {
-      const reason = messageOf(error)
+      let reason = messageOf(error)
+      // A dropped socket rejects in-flight commands before mpv's exit is known.
+      // Wait for the attribution so a crash is not reported as "IPC is closed".
+      if (this.closeSettled) await this.closeSettled
+      reason = this.startAborted ?? reason
       this.log(`start failed: ${reason}`)
       // If the handoff already happened, finish() owns the single closed event
       // (and is idempotent if a terminal event got there first).
@@ -308,6 +339,7 @@ export class NativePlayer {
       else if (this.phase === 'starting') await this.abortStart()
       return { ok: false, reason }
     } finally {
+      this.startPending = false
       if (this.phase === 'starting') this.phase = 'idle'
     }
   }
@@ -400,7 +432,10 @@ export class NativePlayer {
     const plan = buildSpawn(command, args)
     // mpv explains failures on stderr; without it a crash is just a closed
     // socket. Keep the tail in memory so the notice can carry the reason.
-    const child = spawn(plan.command, plan.args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(plan.command, plan.args, {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: mpvEnv()
+    })
     this.mpvStderr = ''
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
@@ -422,12 +457,15 @@ export class NativePlayer {
       this.log(reason)
       // A signal is the real story; a clean exit only adds detail when nothing
       // more specific was reported first.
-      if (this.phase === 'starting' && (signal || !this.startAborted)) {
+      if (this.startPending && (signal || !this.startAborted)) {
         this.startAborted = this.mpvFailure(reason)
       }
-      this.loadWaiter?.reject(new Error(this.mpvFailure(reason)))
+      this.loadWaiter?.reject(new Error(this.startAborted ?? this.mpvFailure(reason)))
       this.loadWaiter = null
-      if (!this.disposed && this.phase !== 'idle') this.finish(true, this.mpvFailure(reason))
+      // While start() is still running it owns the failure and its notice.
+      if (!this.startPending && !this.disposed && this.phase !== 'idle') {
+        this.finish(true, this.mpvFailure(reason))
+      }
     })
   }
 
@@ -695,15 +733,41 @@ export class NativePlayer {
 
   private handleIpcClose(error?: Error): void {
     this.ipc = null
-    const reason = this.mpvFailure('mpv disconnected')
-    // A crash usually closes the socket before the exit event arrives; keep
-    // whichever reason was set first instead of overwriting a more specific one.
-    if (this.phase === 'starting' && !this.startAborted) this.startAborted = reason
-    this.loadWaiter?.reject(new Error(reason))
-    this.loadWaiter = null
-    if (!this.disposed && this.phase !== 'idle') {
-      this.finish(true, error ? messageOf(error) : reason)
+    this.closeSettled = new Promise<void>((resolve) => {
+      this.closeSettledResolve = resolve
+    })
+    const child = this.process
+    const settle = (): void => {
+      const base = child?.signalCode
+        ? `mpv crashed (${child.signalCode})`
+        : child?.exitCode !== null && child?.exitCode !== undefined
+          ? `mpv exited (${child.exitCode})`
+          : 'mpv disconnected'
+      const reason = this.mpvFailure(base)
+      // A crash usually closes the socket before the exit event arrives; keep
+      // whichever reason was set first instead of overwriting a more specific one.
+      if (this.startPending && !this.startAborted) this.startAborted = reason
+      this.loadWaiter?.reject(new Error(reason))
+      this.loadWaiter = null
+      // While start() is still running it owns the failure and its notice.
+      if (!this.startPending && !this.disposed && this.phase !== 'idle') {
+        this.finish(true, error ? messageOf(error) : reason)
+      }
+      this.closeSettledResolve?.()
+      this.closeSettledResolve = null
     }
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      settle()
+      return
+    }
+    // The socket closes before mpv's exit event. Wait a moment so the crash
+    // signal and mpv's last words make it into the notice, then give up.
+    const timer = setTimeout(settle, 400)
+    timer.unref?.()
+    child.once('exit', () => {
+      clearTimeout(timer)
+      settle()
+    })
   }
 
   /**

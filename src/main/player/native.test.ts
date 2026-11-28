@@ -6,6 +6,7 @@ import type { PlaybackData, Settings } from '@shared/types'
 import { nativeStreamUrl } from '../jellyfin/profile'
 import {
   NativePlayer,
+  mpvEnv,
   mpvErrorLine,
   normalizePrewarmMode,
   type NativePlayerClient,
@@ -303,13 +304,14 @@ describe('flatpak runtime files', () => {
 })
 
 describe('mpv failure output', () => {
-  it('picks the first real error, dropping keysym noise and URLs', () => {
+  it('drops Steam preload and keysym noise, keeps the error nearest the death', () => {
     const output = [
+      "ERROR: ld.so: object '/home/deck/.local/share/Steam/steamrt32/gameoverlayrenderer.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored.",
       '> Warning:          Could not resolve keysym XF86ActionOnSelection',
-      '\u001b[31m[file] Cannot open file https://media.local/x?api_key=secret (403)\u001b[0m',
+      '[file] Cannot open file https://media.local/x?api_key=secret (403)',
       '[ffmpeg] Error while decoding'
     ].join('\n')
-    expect(mpvErrorLine(output)).toBe('[file] Cannot open file [url] (403)')
+    expect(mpvErrorLine(output)).toBe('[ffmpeg] Error while decoding')
   })
 
   it('falls back to the last line and tolerates no output', () => {
@@ -317,6 +319,13 @@ describe('mpv failure output', () => {
       mpvErrorLine('Using hardware decoding (vaapi).\nVO: [gpu-next] 3840x2160 vaapi[nv12]')
     ).toBe('VO: [gpu-next] 3840x2160 vaapi[nv12]')
     expect(mpvErrorLine('')).toBe('')
+  })
+
+  it('strips only the overlay preload from the child environment', () => {
+    const env = { PATH: '/usr/bin', LD_PRELOAD: '/steam/gameoverlayrenderer.so' }
+    expect(mpvEnv(env)).toEqual({ PATH: '/usr/bin' })
+    expect(env.LD_PRELOAD).toBe('/steam/gameoverlayrenderer.so')
+    expect(mpvEnv({ PATH: '/usr/bin' })).toEqual({ PATH: '/usr/bin' })
   })
 })
 
