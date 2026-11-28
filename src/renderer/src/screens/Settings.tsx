@@ -14,12 +14,10 @@ import { errorMessage } from '../lib/errors'
 
 export function SettingsScreen({
   session,
-  onSignOut,
   onSettingsChanged,
   onManageHome
 }: {
   session: SessionInfo
-  onSignOut: () => void
   onSettingsChanged?: (settings: Settings) => void
   onManageHome: () => void
 }): React.JSX.Element {
@@ -505,13 +503,9 @@ export function SettingsScreen({
           <section className="settings__section">
             <h2 className="settings__title">Account</h2>
             <p className="settings__hint">
-              {session.user?.name ?? 'No user'} on {session.server?.name ?? 'no server'}.
+              {session.user?.name ?? 'No user'} on {session.server?.name ?? 'no server'}. Sign out
+              is in the left menu.
             </p>
-            <div className="tabs" data-focus-row>
-              <button type="button" className="tab" data-focus tabIndex={-1} onClick={onSignOut}>
-                Sign out
-              </button>
-            </div>
           </section>
 
           {error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null}

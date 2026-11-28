@@ -1,6 +1,6 @@
 {
   "name": "jellyfin-tv",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Unofficial, TV-first Jellyfin client for Linux and SteamOS",
   "desktopName": "jellyfin-tv.desktop",
   "main": "./out/main/index.js",

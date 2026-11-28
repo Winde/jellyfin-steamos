@@ -385,9 +385,7 @@ A normal screen in the stack with a vertical list of rows (not a modal):
   - Toggle individual libraries so Series, Movies and other Jellyfin libraries
     get their own rail entry.
 - **Account**
-  - Current user and server.
-  - Switch user.
-  - Sign out.
+  - Current user and server. Sign out lives in the left menu.
 
 Settings are stored in `settings.json` in main, per app install (not per
 account).

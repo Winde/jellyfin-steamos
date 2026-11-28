@@ -590,7 +590,6 @@ export default function App(): React.JSX.Element {
         return (
           <SettingsScreen
             session={session}
-            onSignOut={requestSignOut}
             onManageHome={() => push({ name: 'manage-home' })}
             onSettingsChanged={(next) => {
               setAppSettings(next)
