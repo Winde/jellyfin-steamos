@@ -11,6 +11,21 @@ export function primaryUrl(serverUrl: string, item: BaseItem, width = 440): stri
   return `${serverUrl}/Items/${encodeURIComponent(item.Id)}/Images/Primary?tag=${encodeURIComponent(tag)}${quality(width)}`
 }
 
+/**
+ * A poster-shaped episode should use the series poster when Jellyfin provides
+ * one, otherwise an episode still in a portrait frame looks wrong.
+ */
+export function posterUrl(serverUrl: string, item: BaseItem, width = 440): string | null {
+  if (item.Type === 'Episode') {
+    const seriesId = item.SeriesId ?? item.ParentPrimaryImageItemId
+    const seriesTag = item.SeriesPrimaryImageTag ?? item.ParentPrimaryImageTag
+    if (seriesId && seriesTag) {
+      return `${serverUrl}/Items/${encodeURIComponent(seriesId)}/Images/Primary?tag=${encodeURIComponent(seriesTag)}${quality(width)}`
+    }
+  }
+  return primaryUrl(serverUrl, item, width)
+}
+
 export function backdropUrl(serverUrl: string, item: BaseItem, width = 1920): string | null {
   const tag = item.BackdropImageTags?.[0]
   if (item.Id && tag) {
@@ -31,7 +46,7 @@ export function thumbUrl(serverUrl: string, item: BaseItem, width = 640): string
   }
   // Episodes usually have a unique Primary still but no Thumb. Prefer it before
   // the series-level parent thumb, otherwise every episode shows the same image.
-  if (item.Id && item.ImageTags?.Primary) {
+  if (item.Type === 'Episode' && item.Id && item.ImageTags?.Primary) {
     return primaryUrl(serverUrl, item, width)
   }
   if (item.ParentThumbItemId && item.ParentThumbImageTag) {
@@ -108,7 +123,7 @@ export function toCard(serverUrl: string, item: BaseItem, shape?: CardShape): Ca
   const kind = kindOf(item)
   const resolvedShape = shape ?? shapeOf(kind)
   const isLandscape = resolvedShape === 'landscape'
-  const image = isLandscape ? thumbUrl(serverUrl, item, 640) : primaryUrl(serverUrl, item, 440)
+  const image = isLandscape ? thumbUrl(serverUrl, item, 640) : posterUrl(serverUrl, item, 440)
   const image2x = isLandscape
     ? backdropUrl(serverUrl, item, 1920)
     : backdropUrl(serverUrl, item, 1280)

@@ -7,6 +7,7 @@ import {
   normalizeHideWatchedRows,
   normalizeHdrMode,
   normalizeHomeOrder,
+  normalizeHomeRowShapes,
   normalizeLanguagePreferences,
   normalizePlayerEngine,
   normalizeSubtitlePreferences
@@ -45,6 +46,19 @@ describe('home row order', () => {
   it('keeps watched filters to known shelves', () => {
     expect(normalizeHideWatchedRows(['favourites', 'bogus', 'favourites'])).toEqual(['favourites'])
     expect(normalizeHideWatchedRows(null)).toEqual([])
+  })
+
+  it('keeps only known non-media row shapes', () => {
+    expect(
+      normalizeHomeRowShapes({
+        continue: 'poster',
+        'latest-movies': 'landscape',
+        media: 'poster',
+        bogus: 'poster',
+        favourites: 'wide'
+      })
+    ).toEqual({ continue: 'poster', 'latest-movies': 'landscape' })
+    expect(normalizeHomeRowShapes(null)).toEqual({})
   })
 })
 

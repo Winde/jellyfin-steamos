@@ -151,6 +151,7 @@ beforeEach(() => {
     homeOrder: [],
     hiddenHomeRows: [],
     hideWatchedRows: [],
+    homeRowShapes: {},
     railLibraries: null,
     hdrMode: 'auto',
     playerEngine: 'mpv'

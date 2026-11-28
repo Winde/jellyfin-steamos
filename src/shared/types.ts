@@ -2,6 +2,8 @@
 
 export type CardKind = 'movie' | 'series' | 'episode' | 'season' | 'collection' | 'library' | 'person'
 export type CardShape = 'poster' | 'landscape' | 'wide' | 'square'
+/** Per-Home-row override; library cards remain wide. */
+export type HomeRowShape = 'poster' | 'landscape'
 
 export interface Card {
   kind: CardKind
@@ -329,6 +331,8 @@ export interface Settings {
   hiddenHomeRows: string[]
   /** Home shelf ids that hide cards already marked watched. */
   hideWatchedRows: string[]
+  /** Per-row card shape overrides; missing rows use the default shape. */
+  homeRowShapes: Record<string, HomeRowShape>
   /** Library ids shown in the rail, or null for every supported library. */
   railLibraries: string[] | null
   /** Auto follows the display; force advertises HDR when detection is wrong. */

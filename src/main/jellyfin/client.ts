@@ -31,9 +31,11 @@ import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
 import {
+  DEFAULT_HOME_ROW_SHAPES,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHomeOrder,
+  normalizeHomeRowShapes,
   UNLIMITED_BITRATE
 } from '@shared/settings'
 import { authHeader } from './auth'
@@ -331,17 +333,22 @@ export class JellyfinClient {
 
   async home(): Promise<HomeData> {
     const views = await this.views()
+    const settings = this.options.settings.get()
+    const shapes: Record<string, 'poster' | 'landscape'> = {
+      ...DEFAULT_HOME_ROW_SHAPES,
+      ...normalizeHomeRowShapes(settings.homeRowShapes)
+    }
     const [resume, nextUp, latestMovies, latestEpisodes, favourites] = await Promise.all([
-      this.resumeRow().catch(() => [] as Card[]),
-      this.nextUpRow().catch(() => [] as Card[]),
-      this.latestRow(views, 'movies', 'Movie').catch(() => [] as Card[]),
-      this.latestEpisodesRow(views).catch(() => [] as Card[]),
-      this.favouritesRow().catch(() => [] as Card[])
+      this.resumeRow(shapes.continue).catch(() => [] as Card[]),
+      this.nextUpRow(shapes.nextup).catch(() => [] as Card[]),
+      this.latestRow(views, 'movies', 'Movie', shapes['latest-movies']).catch(() => [] as Card[]),
+      this.latestEpisodesRow(views, shapes['latest-episodes']).catch(() => [] as Card[]),
+      this.favouritesRow(shapes.favourites).catch(() => [] as Card[])
     ])
 
     const rows: HomeData['rows'] = []
-    if (resume.length) rows.push({ id: 'continue', title: 'Continue watching', shape: 'landscape', items: resume })
-    if (nextUp.length) rows.push({ id: 'nextup', title: 'Next up', shape: 'landscape', items: nextUp })
+    if (resume.length) rows.push({ id: 'continue', title: 'Continue watching', shape: shapes.continue, items: resume })
+    if (nextUp.length) rows.push({ id: 'nextup', title: 'Next up', shape: shapes.nextup, items: nextUp })
     if (views.length) {
       rows.push({
         id: 'media',
@@ -350,11 +357,10 @@ export class JellyfinClient {
         items: views.map((view) => libraryCard(view))
       })
     }
-    if (latestMovies.length) rows.push({ id: 'latest-movies', title: 'Recently added movies', shape: 'poster', items: latestMovies })
-    if (latestEpisodes.length) rows.push({ id: 'latest-episodes', title: 'Recently added episodes', shape: 'landscape', items: latestEpisodes })
-    if (favourites.length) rows.push({ id: 'favourites', title: 'Favourites', shape: 'poster', items: favourites })
+    if (latestMovies.length) rows.push({ id: 'latest-movies', title: 'Recently added movies', shape: shapes['latest-movies'], items: latestMovies })
+    if (latestEpisodes.length) rows.push({ id: 'latest-episodes', title: 'Recently added episodes', shape: shapes['latest-episodes'], items: latestEpisodes })
+    if (favourites.length) rows.push({ id: 'favourites', title: 'Favourites', shape: shapes.favourites, items: favourites })
 
-    const settings = this.options.settings.get()
     const visible = filterHomeRows(
       rows,
       normalizeHiddenRows(settings.hiddenHomeRows),
@@ -464,7 +470,7 @@ export class JellyfinClient {
     return this.favouritesRow()
   }
 
-  private async resumeRow(): Promise<Card[]> {
+  private async resumeRow(shape: 'poster' | 'landscape'): Promise<Card[]> {
     const session = this.requireSession()
     const result = await this.request<QueryResult>(
       session.serverUrl,
@@ -479,10 +485,10 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
-  private async nextUpRow(): Promise<Card[]> {
+  private async nextUpRow(shape: 'poster' | 'landscape'): Promise<Card[]> {
     const session = this.requireSession()
     const result = await this.request<QueryResult>(
       session.serverUrl,
@@ -496,13 +502,14 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
   private async latestRow(
     views: LibraryView[],
     collectionType: string,
-    itemType: string
+    itemType: string,
+    shape: 'poster' | 'landscape'
   ): Promise<Card[]> {
     const session = this.requireSession()
     const view = views.find((item) => item.collectionType === collectionType)
@@ -520,10 +527,13 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return result.map((item) => toCard(session.serverUrl, item))
+    return result.map((item) => toCard(session.serverUrl, item, shape))
   }
 
-  private async latestEpisodesRow(views: LibraryView[]): Promise<Card[]> {
+  private async latestEpisodesRow(
+    views: LibraryView[],
+    shape: 'poster' | 'landscape'
+  ): Promise<Card[]> {
     const session = this.requireSession()
     const view = views.find((item) => item.collectionType === 'tvshows')
     if (!view) return []
@@ -543,10 +553,10 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, 'landscape'))
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
-  private async favouritesRow(): Promise<Card[]> {
+  private async favouritesRow(shape: 'poster' | 'landscape' = 'poster'): Promise<Card[]> {
     const session = this.requireSession()
     const result = await this.request<QueryResult>(
       session.serverUrl,
@@ -564,7 +574,7 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item))
+    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
   async browseLibrary(libraryId: string, sort: BrowseSort, start = 0): Promise<BrowsePage> {
@@ -990,7 +1000,12 @@ export class JellyfinClient {
 
   setSettings(next: Partial<Settings>): Settings {
     const saved = this.options.settings.set(next)
-    if (next.homeOrder || next.hiddenHomeRows || next.hideWatchedRows) {
+    if (
+      next.homeOrder ||
+      next.hiddenHomeRows ||
+      next.hideWatchedRows ||
+      next.homeRowShapes
+    ) {
       this.options.homeStore.clear()
     }
     return saved

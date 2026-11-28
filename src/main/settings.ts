@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import type { Settings } from '@shared/types'
 import {
   DEFAULT_HOME_ORDER,
+  normalizeHomeRowShapes,
   normalizeHdrMode,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
@@ -27,6 +28,7 @@ const DEFAULTS: Settings = {
   homeOrder: [...DEFAULT_HOME_ORDER],
   hiddenHomeRows: [],
   hideWatchedRows: [],
+  homeRowShapes: {},
   railLibraries: null,
   hdrMode: 'auto',
   playerEngine: 'web'
@@ -63,6 +65,7 @@ export class SettingsStore {
         homeOrder: normalizeHomeOrder(raw.homeOrder),
         hiddenHomeRows: normalizeHiddenRows(raw.hiddenHomeRows),
         hideWatchedRows: normalizeHideWatchedRows(raw.hideWatchedRows),
+        homeRowShapes: normalizeHomeRowShapes(raw.homeRowShapes),
         railLibraries: Array.isArray(raw.railLibraries)
           ? raw.railLibraries.filter((id): id is string => typeof id === 'string')
           : raw.railLibraries === null
@@ -82,6 +85,7 @@ export class SettingsStore {
     merged.homeOrder = normalizeHomeOrder(merged.homeOrder)
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
     merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
+    merged.homeRowShapes = normalizeHomeRowShapes(merged.homeRowShapes)
     merged.hdrMode = normalizeHdrMode(merged.hdrMode)
     merged.playerEngine = normalizePlayerEngine(merged.playerEngine)
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)

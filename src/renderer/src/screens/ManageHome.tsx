@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { Settings } from '@shared/types'
+import type { HomeRowShape, Settings } from '@shared/types'
 import {
   DEFAULT_HOME_ORDER,
+  DEFAULT_HOME_ROW_SHAPES,
   HOME_ROW_LABELS,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
-  normalizeHomeOrder
+  normalizeHomeOrder,
+  normalizeHomeRowShapes
 } from '@shared/settings'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
@@ -26,6 +28,8 @@ export function ManageHome({
   const order = normalizeHomeOrder(current?.homeOrder)
   const hidden = normalizeHiddenRows(current?.hiddenHomeRows)
   const hideWatched = normalizeHideWatchedRows(current?.hideWatchedRows)
+  const shapes = normalizeHomeRowShapes(current?.homeRowShapes)
+  const shapeFor = (id: string): HomeRowShape => shapes[id] ?? DEFAULT_HOME_ROW_SHAPES[id] ?? 'poster'
 
   useLayoutEffect(() => {
     if (!current || !root.current) return
@@ -66,6 +70,10 @@ export function ManageHome({
     void update({ hideWatchedRows: next })
   }
 
+  const setShape = (id: string, shape: HomeRowShape): void => {
+    void update({ homeRowShapes: { ...shapes, [id]: shape } })
+  }
+
   return (
     <div className="screen screen--split" ref={root}>
       <header className="browse__head">
@@ -82,7 +90,7 @@ export function ManageHome({
             <p className="settings__hint">
               Up and Down change the order. Hide removes a shelf from Home without removing it from
               this list; Show brings it back later. Hide watched omits cards the account has already
-              marked watched.
+              marked watched. Poster and Landscape choose how that shelf draws its cards.
             </p>
             <div className="settings__order">
               {order.map((id, index) => {
@@ -142,6 +150,32 @@ export function ManageHome({
                           {hideWatched.includes(id) ? 'Show watched' : 'Hide watched'}
                         </button>
                       ) : null}
+                      {id !== 'media' ? (
+                        <>
+                          <button
+                            type="button"
+                            className={`tab${shapeFor(id) === 'poster' ? ' is-active' : ''}`}
+                            data-focus
+                            tabIndex={-1}
+                            aria-pressed={shapeFor(id) === 'poster'}
+                            aria-label={`Use poster cards for ${HOME_ROW_LABELS[id] ?? id}`}
+                            onClick={() => setShape(id, 'poster')}
+                          >
+                            Poster
+                          </button>
+                          <button
+                            type="button"
+                            className={`tab${shapeFor(id) === 'landscape' ? ' is-active' : ''}`}
+                            data-focus
+                            tabIndex={-1}
+                            aria-pressed={shapeFor(id) === 'landscape'}
+                            aria-label={`Use landscape cards for ${HOME_ROW_LABELS[id] ?? id}`}
+                            onClick={() => setShape(id, 'landscape')}
+                          >
+                            Landscape
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                 )
@@ -154,7 +188,14 @@ export function ManageHome({
                 data-focus
                 tabIndex={-1}
                 disabled={!current}
-                onClick={() => void update({ homeOrder: [...DEFAULT_HOME_ORDER], hiddenHomeRows: [], hideWatchedRows: [] })}
+                onClick={() =>
+                  void update({
+                    homeOrder: [...DEFAULT_HOME_ORDER],
+                    hiddenHomeRows: [],
+                    hideWatchedRows: [],
+                    homeRowShapes: {}
+                  })
+                }
               >
                 Reset home
               </button>

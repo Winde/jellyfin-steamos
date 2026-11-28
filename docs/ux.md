@@ -127,7 +127,11 @@ Home
 - Recently added episodes uses the same landscape episode tile, sorted by the
   library's DateCreated.
 - My media uses wide cards with the library name and item count.
-- Recently added rows use posters.
+- Poster and landscape are per-shelf choices in Manage Home. Defaults: episode
+  shelves landscape, movie and Favourites shelves poster.
+- A poster-shaped episode uses its series poster, so a portrait frame never
+  holds a cropped still. A landscape movie uses its backdrop when Jellyfin has
+  one, otherwise it falls back to the poster.
 - Favourites uses the server order (`DateCreated` descending).
 - Empty rows disappear. A new account never sees "Continue watching" with
   nothing under it.
@@ -388,7 +392,9 @@ A normal screen in the stack with a vertical list of rows (not a modal):
   - A Manage Home screen lists every shelf: Continue watching, Next up, My
     media, Recently added movies, Recently added episodes and Favourites.
   - Move shelves up or down, hide them, show them again later, hide watched
-    cards per shelf, or reset Home.
+    cards per shelf, choose **Poster** or **Landscape** per shelf, or reset
+    Home. My media stays wide because a library card carries its name and
+    item count.
   - Hidden shelves stay in the manager, not on Home, so Home is not cluttered
     with a show/hide control.
 - **Libraries in the rail**

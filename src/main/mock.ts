@@ -165,6 +165,7 @@ function settings(): Settings {
     homeOrder: ['continue', 'nextup', 'media', 'latest-movies', 'latest-episodes', 'favourites'],
     hiddenHomeRows: [],
     hideWatchedRows: [],
+    homeRowShapes: {},
     railLibraries: null,
     hdrMode: 'auto',
     playerEngine: 'web'

@@ -1,4 +1,4 @@
-import type { HdrMode, PlayerEngine, SubtitleLanguagePreference } from './types'
+import type { HomeRowShape, HdrMode, PlayerEngine, SubtitleLanguagePreference } from './types'
 
 export const DEFAULT_HOME_ORDER = [
   'continue',
@@ -16,6 +16,24 @@ export const HOME_ROW_LABELS: Record<string, string> = {
   'latest-movies': 'Recently added movies',
   'latest-episodes': 'Recently added episodes',
   favourites: 'Favourites'
+}
+
+export const DEFAULT_HOME_ROW_SHAPES: Record<string, HomeRowShape> = {
+  continue: 'landscape',
+  nextup: 'landscape',
+  'latest-movies': 'poster',
+  'latest-episodes': 'landscape',
+  favourites: 'poster'
+}
+
+export function normalizeHomeRowShapes(value: unknown): Record<string, HomeRowShape> {
+  if (!value || typeof value !== 'object') return {}
+  const shapes: Record<string, HomeRowShape> = {}
+  for (const [id, shape] of Object.entries(value as Record<string, unknown>)) {
+    if (id === 'media' || !Object.hasOwn(HOME_ROW_LABELS, id)) continue
+    if (shape === 'poster' || shape === 'landscape') shapes[id] = shape
+  }
+  return shapes
 }
 
 /**

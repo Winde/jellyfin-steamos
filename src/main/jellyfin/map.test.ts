@@ -64,6 +64,25 @@ describe('item mapping', () => {
     expect(card.image).toContain('tag=series-thumb')
   })
 
+  it('uses a movie backdrop for a landscape movie card', () => {
+    const card = toCard('http://media.local:8096', movie, 'landscape')
+    expect(card.image).toContain('/Items/abc/Images/Backdrop')
+    expect(card.image).toContain('tag=tag-backdrop')
+  })
+
+  it('uses the series poster for a poster-shaped episode', () => {
+    const card = toCard('http://media.local:8096', {
+      Id: 'ep',
+      Name: 'Pilot',
+      Type: 'Episode',
+      SeriesId: 'series',
+      SeriesPrimaryImageTag: 'series-poster',
+      ImageTags: { Primary: 'ep-still' }
+    }, 'poster')
+    expect(card.image).toContain('/Items/series/Images/Primary')
+    expect(card.image).toContain('tag=series-poster')
+  })
+
   it('computes runtime and progress from ticks', () => {
     expect(minutesOf(movie)).toBe(120)
     expect(progressOf(movie)).toBeCloseTo(0.5)

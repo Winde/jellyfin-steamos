@@ -11,6 +11,10 @@
   (administrator only), separately from the missing-file scan.
 - Movie, series and episode detail pages now have **Refresh metadata** for that
   item. A series refresh is recursive, so its seasons and episodes are included.
+- Manage Home chooses **Poster** or **Landscape** independently for each shelf.
+  Episode shelves default to landscape, movie and Favourites shelves to poster.
+  Landscape movies use the movie backdrop; poster episodes use the series
+  poster; **My media** stays wide.
 
 ## 0.6.3
 
