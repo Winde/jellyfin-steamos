@@ -132,7 +132,7 @@ export function useMediaSession({
     let localSeekTarget = 0
     let localLoadTimer: number | undefined
 
-    const armLocalLoadWatchdog = (): void => {
+    const armLocalLoadWatchdog = (timeoutMs: number): void => {
       window.clearTimeout(localLoadTimer)
       // A sidecar restart that produces no playable metadata is better served
       // by the server path than by an endless spinner.
@@ -140,7 +140,7 @@ export function useMediaSession({
         if (!cancelled && localMode && dataRef.current?.mode === 'local') {
           onDirectPlayErrorRef.current?.()
         }
-      }, 20_000)
+      }, timeoutMs)
     }
 
     const commitLocalSeek = (): void => {
@@ -158,7 +158,7 @@ export function useMediaSession({
       // browser closes the previous media request.
       video.src = localStreamUrl(session.url, localSeekTarget)
       video.load()
-      armLocalLoadWatchdog()
+      armLocalLoadWatchdog(12_000)
       if (localPlayWhenReady) void video.play().catch(() => {})
     }
 
@@ -289,7 +289,7 @@ export function useMediaSession({
         setDuration(playback.duration / 1000)
         if (playback.mode === 'local') {
           video.src = localStreamUrl(playback.url, localOffset)
-          armLocalLoadWatchdog()
+          armLocalLoadWatchdog(25_000)
         } else if (playback.mode === 'hls') {
           const mod = await import('hls.js')
           if (cancelled) return
