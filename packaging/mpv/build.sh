@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-CONFIG_SUMMARY="static ffmpeg/libass/libplacebo/luajit/sdl2; vo=gpu-next vulkan; vaapi; x11; lua; gnutls; pulse+alsa; lgpl ffmpeg"
+CONFIG_SUMMARY="static ffmpeg/libass/libplacebo/luajit/sdl2; vo=gpu-next vulkan; vaapi; x11; lua; gnutls; pulse+alsa; lgpl ffmpeg; no internally-synchronized queues"
 
 version_txt() { # $1 = build date
     cat <<EOF

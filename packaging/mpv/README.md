@@ -50,6 +50,18 @@ unchanged the script exits immediately if `resources/mpv/mpv` and a matching
   glslang/SPIRV), LuaJIT, SDL2, libunibreak, libXpresent and libstdc++ are
   linked statically into the binary.
 
+## Patches
+
+`container-build.sh` removes mpv 0.42's opt-in to
+`VK_KHR_internally_synchronized_queues`. Mesa 26.1 advertises the extension,
+mpv and libplacebo request it, and gamescope's WSI layer on SteamOS 3.8.x then
+aborts (`vkroots.h:129: assert(obj)`) because its vendored vkroots retrieves
+those queues with the legacy `vkGetDeviceQueue` and gets `VK_NULL_HANDLE`
+(`ValveSoftware/gamescope#2261`). Without the opt-in mpv creates queues with
+flags 0 and keeps its own queue locks; HDR and `vo=gpu-next` are unaffected.
+The patch fails the build if the expected blocks are missing, so a version
+bump cannot silently skip it.
+
 Host libraries are deliberately not bundled: glibc, libgcc_s, zlib, the Vulkan
 loader, VAAPI/DRM, X11/Wayland, fontconfig/freetype/harfbuzz, GnuTLS,
 PulseAudio/ALSA. Those are the

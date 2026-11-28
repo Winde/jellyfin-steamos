@@ -69,6 +69,11 @@ mpv
   exact sources, the build recipe and every licence text ship with the release
   and are readable in **Settings → About → Licences and notices**. Nothing is
   committed to this repository: the release workflow builds it.
+- The recipe builds mpv without `VK_KHR_internally_synchronized_queues`:
+  gamescope's WSI layer on SteamOS 3.8.x aborts on queues created with that
+  flag (`ValveSoftware/gamescope#2261`), and the extension only replaces
+  libplacebo's queue locking. The patch is in
+  `packaging/mpv/container-build.sh`; HDR is unaffected.
 - Like any desktop player, it uses the host's Vulkan/VAAPI drivers, X11 or
   Wayland libraries, font stack and PulseAudio/ALSA. SteamOS and desktop
   distributions provide those; [packaging/mpv/README.md](../packaging/mpv/README.md)

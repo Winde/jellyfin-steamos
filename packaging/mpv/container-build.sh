@@ -130,6 +130,51 @@ ninja -C "$WORK/placebo" install > "$LOGS/placebo-install.log" 2>&1
 log "mpv $MPV_VERSION (static deps, X11 + Vulkan + VAAPI + SDL2 gamepad + LuaJIT)"
 STEP=mpv-setup
 extract "${MPV_URL##*/}" "mpv-$MPV_VERSION"
+# Gamescope's WSI layer on SteamOS 3.8.x aborts when a client creates queues
+# with VK_KHR_internally_synchronized_queues: its vendored vkroots retrieves
+# them with vkGetDeviceQueue, gets VK_NULL_HANDLE and hits assert(obj). mpv 0.42
+# opts into the extension whenever its headers and libplacebo allow it, so drop
+# both requests and keep mpv's own queue locks. Upstream:
+# ValveSoftware/gamescope#2261, misyltoad/vkroots#17.
+STEP=mpv-patch
+python3 - "$WORK/src/mpv-$MPV_VERSION" > "$LOGS/mpv-patch.log" 2>&1 <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1], 'video/out/vulkan/context.c')
+source = root.read_text()
+
+extension = r'''#if defined(VK_KHR_internally_synchronized_queues) && PL_API_VER >= 365 && \
+    LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 32, 100)
+        VK_KHR_INTERNALLY_SYNCHRONIZED_QUEUES_EXTENSION_NAME,
+#endif
+'''
+
+feature = r'''#if defined(VK_KHR_internally_synchronized_queues) && PL_API_VER >= 365 && \
+    LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 32, 100)
+    /*
+     * libplacebo creates every queue with
+     * VK_DEVICE_QUEUE_CREATE_INTERNALLY_SYNCHRONIZED_BIT_KHR when this is
+     * requested, and hwdec_vulkan passes the flag on through
+     * AVVulkanDeviceContext.queue_flags. Older lavu retrieves queues with
+     * flags 0 and gets VK_NULL_HANDLE, so only request it from lavu that
+     * knows the flags, and from libplacebo that will use it too.
+     */
+    VkPhysicalDeviceInternallySynchronizedQueuesFeaturesKHR synchronized_queues_feature = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INTERNALLY_SYNCHRONIZED_QUEUES_FEATURES_KHR,
+        .pNext = features.pNext,
+        .internallySynchronizedQueues = true,
+    };
+    features.pNext = &synchronized_queues_feature;
+#endif
+'''
+
+for block in (extension, feature):
+    if block not in source:
+        raise SystemExit('queue-flags patch: expected block missing')
+    source = source.replace(block, '', 1)
+root.write_text(source)
+PY
 # libunibreak's and Xpresent's host sonames are not the ones Debian 11 links
 # against; the archives are in $PREFIX/lib, so drop the dev symlinks.
 rm -f /usr/lib/libunibreak.so /usr/lib/x86_64-linux-gnu/libXpresent.so
