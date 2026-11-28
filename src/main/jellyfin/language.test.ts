@@ -21,9 +21,9 @@ describe('language matching', () => {
 
 describe('audio preference order', () => {
   const tracks = [
-    { Index: 1, Language: 'eng', IsDefault: true },
-    { Index: 2, Language: 'spa' },
-    { Index: 3, Language: 'fra' }
+    { Index: 1, Language: 'eng', IsDefault: true, Type: 'Audio' },
+    { Index: 2, Language: 'spa', Type: 'Audio' },
+    { Index: 3, Language: 'fra', Type: 'Audio' }
   ]
 
   it('picks the first preferred language that exists', () => {
@@ -35,12 +35,21 @@ describe('audio preference order', () => {
     expect(pickAudioTrack(tracks, ['ja'])).toBeNull()
     expect(pickAudioTrack(tracks, [])).toBeNull()
   })
+
+  it('never picks a subtitle track as an audio track', () => {
+    const mixed = [
+      { Index: 6, Language: 'spa', Type: 'Subtitle' },
+      { Index: 4, Language: 'spa', Type: 'Audio' }
+    ]
+    expect(pickAudioTrack(mixed, ['es'])?.Index).toBe(4)
+    expect(pickAudioTrack([{ Index: 6, Language: 'spa', Type: 'Subtitle' }], ['es'])).toBeNull()
+  })
 })
 
 describe('subtitle preferences', () => {
   const tracks = [
-    { Index: 4, Language: 'eng' },
-    { Index: 5, Language: 'spa' }
+    { Index: 4, Language: 'eng', Type: 'Subtitle' },
+    { Index: 5, Language: 'spa', Type: 'Subtitle' }
   ]
 
   it('uses the first enabled matching language', () => {
@@ -69,5 +78,18 @@ describe('subtitle preferences', () => {
 
   it('leaves the server default alone when no preference is configured', () => {
     expect(pickSubtitleTrack(tracks, [])).toBeUndefined()
+  })
+
+  it('never picks an audio track as a subtitle track', () => {
+    const mixed = [
+      { Index: 3, Language: 'spa', Type: 'Audio' },
+      { Index: 8, Language: 'spa', Type: 'Subtitle' }
+    ]
+    expect(pickSubtitleTrack(mixed, [{ language: 'es', show: true }])?.Index).toBe(8)
+    expect(
+      pickSubtitleTrack([{ Index: 3, Language: 'spa', Type: 'Audio' }], [
+        { language: 'es', show: true }
+      ])
+    ).toBeNull()
   })
 })

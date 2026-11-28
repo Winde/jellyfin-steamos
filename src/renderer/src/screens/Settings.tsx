@@ -7,7 +7,7 @@ import {
 } from '@shared/settings'
 import { useAsync } from '../lib/useAsync'
 import { detectHdr } from '../lib/hdr'
-import { focusFirst, setFocused } from '../nav/focus'
+import { focusFirst, getFocused, setFocused } from '../nav/focus'
 import { ScreenScroll } from '../components/ScreenScroll'
 import { ErrorNote } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -30,6 +30,7 @@ export function SettingsScreen({
   const [saveError, setSaveError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<string | null>(null)
+  const focusedOnce = useRef(false)
   const localHdr = detectHdr()
   const hdr = display.data ?? {
     hdr: localHdr.supported,
@@ -54,16 +55,32 @@ export function SettingsScreen({
 
   useLayoutEffect(() => {
     if (!current || !root.current || pendingFocus.current) return
-    if (root.current.querySelector('.is-focused')) return
+    if (focusedOnce.current) return
+    if (root.current.querySelector('.is-focused')) {
+      focusedOnce.current = true
+      return
+    }
     focusFirst('.tab:not(:disabled), [data-focus]:not(:disabled)', root.current)
+    focusedOnce.current = true
   }, [current])
 
   useLayoutEffect(() => {
+    if (!current || !root.current) return
     const id = pendingFocus.current
-    if (!id || !root.current) return
-    pendingFocus.current = null
-    const target = root.current.querySelector<HTMLElement>(`[data-focus-id="${id}"]`)
-    if (target) setFocused(target)
+    if (id) {
+      pendingFocus.current = null
+      const target = root.current.querySelector<HTMLElement>(`[data-focus-id="${id}"]`)
+      if (target) {
+        setFocused(target, false)
+        return
+      }
+    }
+    // React rewrites className when a control becomes active; that drops the
+    // focus ring. Put it back on the control the viewer is still on.
+    const focused = getFocused()
+    if (focused?.isConnected && root.current.contains(focused)) {
+      setFocused(focused, false)
+    }
   }, [settings])
 
   const update = async (next: Partial<Settings>): Promise<void> => {

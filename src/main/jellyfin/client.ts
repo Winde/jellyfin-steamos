@@ -696,10 +696,13 @@ export class JellyfinClient {
       typeof options.audioStreamIndex === 'number'
         ? options.audioStreamIndex
         : pickAudioTrack(itemStreams, settings.preferredAudioLanguages)?.Index ?? undefined
-    const requestedSubtitle =
-      options.subtitleStreamIndex !== undefined
-        ? options.subtitleStreamIndex
-        : pickSubtitleTrack(itemStreams, settings.preferredSubtitleLanguages)
+    let requestedSubtitle: number | null | undefined
+    if (options.subtitleStreamIndex !== undefined) {
+      requestedSubtitle = options.subtitleStreamIndex
+    } else {
+      const preferred = pickSubtitleTrack(itemStreams, settings.preferredSubtitleLanguages)
+      requestedSubtitle = preferred === undefined ? undefined : preferred?.Index ?? null
+    }
     const hdrAllowed =
       settings.hdrEnabled &&
       (hdrDisplayFrom(screen.getPrimaryDisplay()).hdr || Boolean(options.capabilities?.hdr))

@@ -5,6 +5,7 @@ import { normalizeLanguageCode } from '@shared/settings'
 export interface TrackLanguage {
   Index?: number
   Language?: string
+  Type?: string
 }
 
 /**
@@ -31,7 +32,10 @@ export function pickAudioTrack<T extends TrackLanguage>(
   preferred: readonly string[]
 ): T | null {
   for (const language of preferred) {
-    const track = tracks.find((candidate) => languageMatches(candidate.Language, language))
+    const track = tracks.find(
+      (candidate) =>
+        candidate.Type === 'Audio' && languageMatches(candidate.Language, language)
+    )
     if (track) return track
   }
   return null
@@ -51,8 +55,9 @@ export function pickSubtitleTrack<T extends TrackLanguage>(
   if (!preferred.length) return undefined
   for (const preference of preferred) {
     if (!preference.show) continue
-    const track = tracks.find((candidate) =>
-      languageMatches(candidate.Language, preference.language)
+    const track = tracks.find(
+      (candidate) =>
+        candidate.Type === 'Subtitle' && languageMatches(candidate.Language, preference.language)
     )
     if (track) return track
   }
