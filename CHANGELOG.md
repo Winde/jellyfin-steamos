@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- Added MKV direct play when the runtime can play Matroska. MP4 and MKV now use
+  the probed H.264/HEVC/AV1/VP9 and audio codec set.
+- Added fMP4 HLS profiles so HEVC/AV1/VP9 video is copied instead of re-encoded
+  to H.264 when a remux is needed.
+- Added codec, level and HDR-range profiles. HDR10/HLG are advertised only when
+  the display and Main 10/AV1 10-bit support allow them.
+- Raised the default maximum bitrate to 120 Mbps; transcoded audio now uses the
+  device's channel count instead of always downmixing to stereo.
+- The player now distinguishes **Direct play**, **Direct stream** (container or
+  audio remux with copied video) and **Transcode**.
+- A failed direct play retries the same position through the transcoder instead
+  of stopping.
+- EAC3/AC3/DTS/TrueHD still require audio transcoding in Chromium; those items
+  become a cheaper “Direct stream + audio transcode” rather than a video
+  re-encode.
+
 ## 0.2.0
 
 - The HDR preference buttons are usable on SDR displays: the choice is stored

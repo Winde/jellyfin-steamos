@@ -158,7 +158,7 @@ function detailFor(id: string): ItemDetail {
 
 function settings(): Settings {
   return {
-    maxBitrate: 20_000_000,
+    maxBitrate: 120_000_000,
     autoplayNext: true,
     preferredAudioLanguages: [],
     preferredSubtitleLanguages: [],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildDeviceProfile,
+  DEFAULT_CAPABILITIES,
   msFromTicks,
   normalizeServerUrl,
   resolveServerUrl,
@@ -15,7 +16,12 @@ describe('device profile', () => {
     expect(profile.DirectPlayProfiles[0].Container).toContain('mp4')
     expect(profile.DirectPlayProfiles[0].VideoCodec).toContain('h264')
     expect(profile.TranscodingProfiles[0]).toMatchObject({
-      Container: 'ts',
+      Container: 'mp4',
+      Protocol: 'hls',
+      VideoCodec: expect.stringContaining('h264'),
+      AudioCodec: 'aac'
+    })
+    expect(profile.TranscodingProfiles.find((item) => item.Container === 'ts')).toMatchObject({
       Protocol: 'hls',
       VideoCodec: 'h264',
       AudioCodec: 'aac'
@@ -31,21 +37,58 @@ describe('device profile', () => {
     )
     expect(profile.DirectPlayProfiles[0].VideoCodec).toBe('h264,vp9')
     expect(profile.DirectPlayProfiles[0].AudioCodec).not.toContain('ac3')
+    expect(profile.DirectPlayProfiles.some((item) => item.Container === 'mkv')).toBe(false)
+  })
+
+  it('adds MKV direct play when the runtime can play Matroska', () => {
+    const profile = buildDeviceProfile(
+      { ...DEFAULT_CAPABILITIES, mkv: true, hevc: true },
+      20_000_000
+    )
+    const mkv = profile.DirectPlayProfiles.find((item) => item.Container === 'mkv')
+    expect(mkv?.VideoCodec).toContain('hevc')
+    expect(mkv?.AudioCodec).toContain('aac')
+  })
+
+  it('uses fMP4 HLS with the supported video codecs for remuxing', () => {
+    const profile = buildDeviceProfile(
+      { ...DEFAULT_CAPABILITIES, hevc: true, hevc10: true },
+      20_000_000
+    )
+    const fmp4 = profile.TranscodingProfiles.find((item) => item.Container === 'mp4')
+    expect(fmp4?.VideoCodec).toContain('hevc')
+    expect(fmp4?.VideoCodec).toContain('h264')
+    expect(fmp4?.MaxAudioChannels).toBe('2')
   })
 
   it('asks the server for SDR when HDR is off or unavailable', () => {
-    const profile = buildDeviceProfile(undefined, 20_000_000, false)
-    expect(profile.CodecProfiles?.[0].Conditions).toContainEqual({
+    const profile = buildDeviceProfile(
+      { ...DEFAULT_CAPABILITIES, hevc: true, hevc10: true },
+      20_000_000,
+      false
+    )
+    const hevc = profile.CodecProfiles.find((item) => item.Codec === 'hevc')
+    expect(hevc?.Conditions).toContainEqual({
       Condition: 'EqualsAny',
       Property: 'VideoRangeType',
       Value: 'SDR',
-      IsRequired: true
+      IsRequired: false
     })
   })
 
-  it('allows HDR ranges when the display and setting enable them', () => {
-    const profile = buildDeviceProfile(undefined, 20_000_000, true)
-    expect(profile.CodecProfiles).toBeUndefined()
+  it('allows HDR ranges when the display and Main 10 support them', () => {
+    const profile = buildDeviceProfile(
+      { ...DEFAULT_CAPABILITIES, hevc: true, hevc10: true },
+      20_000_000,
+      true
+    )
+    const hevc = profile.CodecProfiles.find((item) => item.Codec === 'hevc')
+    expect(hevc?.Conditions).toContainEqual({
+      Condition: 'EqualsAny',
+      Property: 'VideoRangeType',
+      Value: 'SDR|HDR10|HDR10Plus|HLG',
+      IsRequired: false
+    })
   })
 })
 

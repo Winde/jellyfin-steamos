@@ -166,8 +166,18 @@ export interface PlaybackCapabilities {
   vp9: boolean
   ac3: boolean
   eac3: boolean
+  /** H.264 is available (probed; defaults to true for older callers). */
+  h264?: boolean
+  /** HEVC Main 10 is available. */
+  hevc10?: boolean
+  /** AV1 10-bit is available. */
+  av110?: boolean
+  /** A progressive `<video>` element can play Matroska. */
+  mkv?: boolean
   /** The renderer's dynamic-range media query reports HDR. */
   hdr?: boolean
+  /** Output channels the device can use for transcoded audio. */
+  maxAudioChannels?: number
 }
 
 /** The primary display's HDR-related signals. */

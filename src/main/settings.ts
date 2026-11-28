@@ -17,7 +17,7 @@ type StoredSettings = Partial<Settings> & {
 }
 
 const DEFAULTS: Settings = {
-  maxBitrate: 20_000_000,
+  maxBitrate: 120_000_000,
   autoplayNext: true,
   preferredAudioLanguages: [],
   preferredSubtitleLanguages: [],

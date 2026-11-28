@@ -32,12 +32,14 @@ export function useMediaSession({
   itemId,
   startAtMs,
   options,
-  onEnded
+  onEnded,
+  onDirectPlayError
 }: {
   itemId: string
   startAtMs?: number
   options: SessionOptions
   onEnded?: () => void
+  onDirectPlayError?: () => void
 }): MediaSession {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hlsRef = useRef<import('hls.js').default | null>(null)
@@ -51,6 +53,8 @@ export function useMediaSession({
   optionsRef.current = options
   const onEndedRef = useRef(onEnded)
   onEndedRef.current = onEnded
+  const onDirectPlayErrorRef = useRef(onDirectPlayError)
+  onDirectPlayErrorRef.current = onDirectPlayError
 
   const [data, setData] = useState<PlaybackData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,6 +93,7 @@ export function useMediaSession({
     if (!video) return
     let cancelled = false
     let hls: import('hls.js').default | null = null
+    let directRetried = false
     setError(null)
     setLoading(true)
     setEnded(false)
@@ -155,7 +160,15 @@ export function useMediaSession({
       onEndedRef.current?.()
     }
     const onError = (): void => {
-      if (!cancelled) setError('This video could not be played.')
+      if (cancelled) return
+      // Matroska can report "maybe" and still fail on some machines. Retry the
+      // same position through the server's transcoder instead of dead-ending.
+      if (dataRef.current?.mode === 'direct' && !directRetried) {
+        directRetried = true
+        onDirectPlayErrorRef.current?.()
+        return
+      }
+      setError('This video could not be played.')
     }
     const onVolume = (): void => {
       if (!cancelled) report(video.paused, video.currentTime)

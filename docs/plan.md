@@ -419,8 +419,8 @@ const audioCodecs = ['aac', 'mp3', 'opus', 'flac', 'vorbis', caps.ac3 && 'ac3', 
 
 {
   Name: 'Jellyfin TV',
-  MaxStreamingBitrate: settings.maxBitrate,      // 20 Mbps default
-  MaxStaticBitrate: settings.maxStaticBitrate,   // 40 Mbps default
+  MaxStreamingBitrate: settings.maxBitrate,      // 120 Mbps default
+  MaxStaticBitrate: settings.maxStaticBitrate,   // >= 100 Mbps
   DirectPlayProfiles: [
     { Container: 'mp4,mov,m4v', Type: 'Video', VideoCodec: videoCodecs, AudioCodec: audioCodecs },
     { Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'opus,vorbis' },
@@ -454,9 +454,13 @@ const audioCodecs = ['aac', 'mp3', 'opus', 'flac', 'vorbis', caps.ac3 && 'ac3', 
 }
 ```
 
-MKV is deliberately not a direct-play container: Chromium cannot demux it. An
-MKV with H.264 may still be remuxed by the server (DirectStream) if the profile
-allows it; in practice Jellyfin returns an HLS transcode for MKV, which is fine.
+The 0.3.0 profile adds a conditional `mkv` direct-play entry when the
+`<video>` element can play Matroska. If that direct play fails, the player
+retries through HLS at the same position. Transcoding uses fMP4 HLS with the
+supported HEVC/AV1/VP9 codecs so the server can copy video instead of re-encoding
+to H.264; the TS/H.264 profile remains as a fallback. Codec profiles guard H.264
+profile/level, HEVC Main/Main 10, AV1 and HDR ranges. Transcoded audio uses the
+device's channel count.
 
 ### 7.3 Negotiation
 
@@ -549,19 +553,21 @@ path prefix) that injects the header and streams ranges/HLS. That removes the
 token from the renderer at the cost of a local HTTP surface. Do it only if the
 security review asks for it.
 
-### 7.8 HEVC risk
+### 7.8 Transcoding risk
 
-A library can be dominated by HEVC in MKV. A server can transcode that to H.264,
-which works, but costs CPU and may reduce quality. Assume transcoding is needed
-until the capability probe says otherwise. Mitigations, in order:
+Some sources may use containers or codecs Chromium cannot play directly. A server
+can transcode that to H.264, which works, but costs CPU and may reduce quality.
+Assume transcoding is needed until the capability probe says otherwise.
+Mitigations, in order:
 
-1. Prefer direct play for MP4/H.264 and only transcode what Chromium cannot play.
-2. Cap the default bitrate at 20 Mbps and let the viewer raise it.
+1. Prefer direct play when the probed container/codecs allow it, and only
+   transcode what Chromium cannot play.
+2. Cap the default bitrate at 120 Mbps and let the viewer raise it or choose No limit.
 3. Measure transcode startup against a test server during M0; if it is slow,
    consider lowering segment length or using fMP4.
 4. Keep the playback layer behind an interface (`WebPlaybackEngine`). A native
-   mpv engine can be added later for HEVC/MKV direct play without touching the
-   screens.
+   mpv engine can be added later for native container/codec playback without
+   touching the screens.
 
 ## 8. Data model
 
@@ -776,7 +782,7 @@ representative MP4 and HEVC item, and updates to the next build.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| A library dominated by HEVC/MKV; Chromium cannot direct play it | Server CPU load, slow starts, quality loss | Verified transcode path; prefer MP4 direct play; 20 Mbps default; measure in M0; keep an mpv engine option. |
+| Media Chromium cannot direct play (unsupported container, video or audio) | Server CPU load, slow starts, quality loss | Runtime container/codec probe, fMP4 remux, 120 Mbps default; measure in M0; keep an mpv engine option. |
 | Chromium codec support differs by OS/GPU | One platform plays, another transcodes | Runtime capability probe, dynamic device profile, never hard-code HEVC. |
 | Token appears in media URLs | Renderer compromise exposes the token | Strict CSP, no remote content, token only in media URLs; optional loopback proxy in v2. |
 | Jellyfin version/API drift | Endpoint or payload changes | Use the stable subset (`/Items`, `/PlaybackInfo`, `/Sessions/Playing/*`), pin the OpenAPI snapshot, feature-detect. |
@@ -792,13 +798,14 @@ representative MP4 and HEVC item, and updates to the next build.
    from day one? This changes packaging, controller testing and the fullscreen
    defaults.
 2. **Playback engine.** Chromium + hls.js only for v1 (recommended), with mpv as
-   a later direct-play engine? Or invest in mpv now for HEVC/MKV?
+   a later direct-play engine? Or invest in mpv now for native container/codec
+   playback?
 3. **Profile switching at launch.** Single stored user in v1, or a "Who's
    watching" screen from the first release?
 4. **Name and branding.** "Jellyfin TV" is a working title; the app needs its own
    name and icon before packaging.
-5. **Default quality.** 20 Mbps / stereo transcode by default, or a higher
-   bitrate / 5.1 for a known-good LAN?
+5. **Default quality.** 120 Mbps / device audio channels by default, or No limit
+   on a known-good LAN?
 
 ## 14. First week task list
 

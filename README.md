@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.2.0.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.3.0.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched.
 
 ## Run it
@@ -66,7 +66,7 @@ controller layout, updates and troubleshooting.
 Once installed, **Check for updates** at the foot of the left rail downloads and
 verifies a new AppImage and asks you to reopen the app from Steam.
 
-## What works in 0.2.0
+## What works in 0.3.0
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Next up, My media, Recently added movies,
@@ -77,6 +77,9 @@ verifies a new AppImage and asks you to reopen the app from Steam.
 - Player: direct play, HLS transcode through hls.js, resume, progress reporting,
   paused scrub, subtitles (external VTT, image subtitles burned in), audio track,
   quality (4–120 Mbps or no limit), speed and Up Next autoplay.
+- Direct play for MP4 and MKV when the runtime probe supports them; fMP4 HLS
+  remux for HEVC/AV1/VP9; codec, level and HDR-aware device profile. The player
+  reports Direct play, Direct stream and Transcode separately.
 - Preferred audio and subtitle languages with precedence; each subtitle language
   can be set to turn on automatically. With no preference, the server default
   applies.
@@ -140,8 +143,9 @@ documented exception is the media URL itself, which Chromium needs to play.
 - Movies, series, seasons, episodes and box sets. No music, books, photos,
   Live TV/DVR or SyncPlay yet.
 - One stored account per install. Switching user means signing out and in.
-- HEVC/MKV generally transcodes to H.264; MP4/H.264 can direct play. The device
-  profile is built from the platform's codec probe.
+- HEVC/MKV direct play depends on the runtime codec/container probe. MKV is
+  advertised when Chromium can play it; EAC3/AC3/DTS/TrueHD still transcode
+  audio because Chromium cannot decode them.
 - Updates are a manual **Check for updates**; nothing installs silently.
 - 4K/HDR direct play depends on the display's HDR support and Chromium's codec
   support; trickplay thumbnails are follow-ups.

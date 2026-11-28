@@ -17,14 +17,14 @@ GET {server}/api-docs/openapi.json
 the setup wizard is complete. The OpenAPI document is the contract for that
 build; do not commit it, and re-fetch it before relying on a newer endpoint.
 
-What to expect from a real library:
+What to expect from a Jellyfin library:
 
 - Movies and TV are separate user views (`CollectionType: movies` and
   `tvshows`). A server can also expose `boxsets`, `mixed`, music, books or Live
   TV. Read the views instead of hard-coding libraries.
-- Media can be dominated by HEVC in MKV with AAC audio and SRT/PGS/DVDSUB
-  subtitles. Assume the web engine cannot direct play it until the capability
-  probe says otherwise. See [plan.md](plan.md#7-playback).
+- Media sources vary in container, video/audio codec and subtitle format. Do not
+  assume the web engine can direct play a source; use the capability probe and
+  the server's negotiation. See [plan.md](plan.md#7-playback).
 - Continue Watching and Next Up depend on the account's watch history and may be
   empty for a new user. Treat empty as a normal state, not an error.
 
@@ -47,7 +47,7 @@ same-origin or proxy fallback. See [plan.md](plan.md#77-token-handling-and-media
 Every authenticated call carries one consistent header:
 
 ```
-Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<stable-id>", Version="0.2.0", Token="<access-token>"
+Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<stable-id>", Version="0.3.0", Token="<access-token>"
 ```
 
 - `DeviceId` is generated once per install and never changes across sign-ins.
@@ -61,7 +61,7 @@ Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId
 ```
 POST /Users/AuthenticateByName
 Content-Type: application/json
-Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<id>", Version="0.2.0"
+Authorization: MediaBrowser Client="Jellyfin TV", Device="Living Room", DeviceId="<id>", Version="0.3.0"
 
 { "Username": "<username>", "Pw": "<password>" }
 ```

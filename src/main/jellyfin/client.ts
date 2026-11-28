@@ -32,6 +32,7 @@ import { SettingsStore } from '../settings'
 import { normalizeHiddenRows, normalizeHideWatchedRows, normalizeHomeOrder } from '@shared/settings'
 import { filterHomeRows } from './home-rows'
 import { pickAudioTrack, pickSubtitleTrack } from './language'
+import { playMethodFor } from './playback'
 import {
   buildDeviceProfile,
   isTextSubtitle,
@@ -53,7 +54,7 @@ import type {
   SessionUser
 } from './types'
 
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 const CARD_FIELDS = 'ProductionYear,SeriesId,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
 const DETAIL_FIELDS =
   'Overview,Genres,ProductionYear,People,ProviderIds,Taglines,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount'
@@ -730,25 +731,6 @@ export class JellyfinClient {
     if (!source) throw new Error('This item has no playable source.')
     const mediaSourceId = source.Id ?? item.Id ?? itemId
     const playSessionId = response.PlaySessionId ?? `local-${Date.now()}`
-    const direct = !options.forceTranscode && source.SupportsDirectPlay && !source.TranscodingUrl
-    let mode: PlaybackData['mode'] = 'direct'
-    let url: string
-    let playMethod: PlaybackData['playMethod']
-
-    if (direct) {
-      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
-      playMethod = 'DirectPlay'
-    } else if (source.TranscodingUrl) {
-      url = resolveServerUrl(session.serverUrl, source.TranscodingUrl)
-      mode = source.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(url) ? 'hls' : 'direct'
-      playMethod = mode === 'hls' ? 'Transcode' : 'DirectStream'
-    } else if (source.SupportsDirectStream) {
-      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
-      playMethod = 'DirectStream'
-    } else {
-      throw new Error('The server did not offer a playable stream.')
-    }
-
     const streams = source.MediaStreams ?? item.MediaStreams ?? []
     const defaultAudio =
       source.DefaultAudioStreamIndex != null && source.DefaultAudioStreamIndex >= 0
@@ -772,6 +754,47 @@ export class JellyfinClient {
         : preferredSubtitle === undefined
           ? defaultSubtitle
           : preferredSubtitle?.Index ?? null
+    const videoStream = streams.find((stream) => stream.Type === 'Video')
+    const selectedAudioStream = streams.find(
+      (stream) => stream.Type === 'Audio' && stream.Index === selectedAudio
+    )
+
+    const direct = !options.forceTranscode && source.SupportsDirectPlay && !source.TranscodingUrl
+    let mode: PlaybackData['mode'] = 'direct'
+    let url: string
+    let playMethod: PlaybackData['playMethod']
+
+    if (direct) {
+      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
+      playMethod = 'DirectPlay'
+    } else if (source.TranscodingUrl) {
+      url = resolveServerUrl(session.serverUrl, source.TranscodingUrl)
+      mode = source.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(url) ? 'hls' : 'direct'
+      let targetVideo: string | null = null
+      let targetAudio: string | null = null
+      let reasons: string | null = null
+      try {
+        const target = new URL(url)
+        targetVideo = target.searchParams.get('VideoCodec')
+        targetAudio = target.searchParams.get('AudioCodec')
+        reasons = target.searchParams.get('TranscodeReasons')
+      } catch {
+        // Keep the conservative target-codec comparison below.
+      }
+      playMethod = playMethodFor({
+        hasTranscodingUrl: true,
+        sourceVideoCodec: videoStream?.Codec,
+        targetVideoCodec: targetVideo,
+        sourceAudioCodec: selectedAudioStream?.Codec,
+        targetAudioCodec: targetAudio,
+        transcodeReasons: reasons
+      })
+    } else if (source.SupportsDirectStream) {
+      url = streamUrl(session.serverUrl, itemId, mediaSourceId, session.deviceId, session.token)
+      playMethod = 'DirectStream'
+    } else {
+      throw new Error('The server did not offer a playable stream.')
+    }
 
     const audioTracks: AudioTrack[] = streams
       .filter((stream) => stream.Type === 'Audio')

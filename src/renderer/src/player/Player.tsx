@@ -78,6 +78,11 @@ export function Player({
     onEnded: () => {
       const next = nextRef.current
       if (autoplayNext && next && !dismissedRef.current) onPlayNext(next.id)
+    },
+    onDirectPlayError: () => {
+      setOptions((current) =>
+        current.forceTranscode ? current : { ...current, forceTranscode: true }
+      )
     }
   })
   nextRef.current = session.data?.next ?? null
