@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Added live content updates over Jellyfin's WebSocket. A completed library
   scan clears the Home/page caches and refreshes Home, Browse, Favourites and

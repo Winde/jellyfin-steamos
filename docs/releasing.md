@@ -55,6 +55,9 @@ between the previous tag and this one into the release body.
   are skipped, so the version bump and the workflow changes stay out of the
   notes.
 - If nothing is left, the run fails rather than publishing an empty release.
+- A hand-written file at `docs/release-notes/<tag>.md` takes precedence over the
+  commit-derived notes. Use it when the history contains work that was later
+  reverted and should not reach the release body.
 
 A release that is one squashed commit reads exactly like that commit's body, and
 a release of twenty commits reads like the bodies of those twenty. Preview the

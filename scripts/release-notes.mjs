@@ -11,6 +11,8 @@
 // stdout; an empty result fails, so a release cannot publish with no notes.
 
 import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 /** Subjects that describe the repository, not the app. */
 const SHIPPED_ONLY = /^(release|ci|chore|test|build|style|deps)(\([^)]*\))?!?:/i
@@ -109,6 +111,13 @@ function main() {
   const [first = '', second = ''] = process.argv.slice(2)
   if (!first) throw new Error('usage: release-notes.mjs [<from>] <tag>')
   const tag = second || first
+  // A tag can have hand-written notes when the commit history contains work
+  // that was later reverted and should not appear in the release.
+  const written = join('docs', 'release-notes', `${tag}.md`)
+  if (existsSync(written)) {
+    process.stdout.write(readFileSync(written, 'utf8').trimEnd() + '\n')
+    return
+  }
   const from = second ? first : previousTag(tag)
   process.stdout.write(`${render(from ? `${from}..${tag}` : tag, tag, from)}\n`)
 }
