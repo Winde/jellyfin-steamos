@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0
+
+- A month release calendar with All releases, New series and New seasons views.
+  One card per show per day, a compact month mosaic, and a selected-day panel
+  that scales from one full card to a three-column grid.
+- New series come from TVmaze without a key; new seasons come from TVmaze and
+  the shows in your library. TMDb remains optional for its catalogue and network
+  filter.
+- Home Upcoming shows only days with releases, one card per day with distinct
+  posters and a show count. My shows only is the default; new series are opt-in.
+- Add to Upcoming follows a title outside the library, keeps it on Home and marks
+  it with a star in the month, the day card and the Home day card.
+- Networks are collected from the calendar data and toggleable individually.
+- Sources are deduplicated by TMDb/TVDB/IMDb identity and season/episode.
+- Month paging on shoulder buttons, PageUp/PageDown and [/]; focus no longer
+  jumps when changing month, view, filters or the Home shelf setting.
+
 ## 0.10.1
 
 - Normalized Settings spacing to a 4/8/12/16/24/32 rhythm across the master,
