@@ -40,7 +40,8 @@ const api: JellyfinApi = {
   library: {
     scan: () => ipcRenderer.invoke('library:scan'),
     refreshMetadata: () => ipcRenderer.invoke('library:refreshMetadata'),
-    refreshItem: (itemId: string) => ipcRenderer.invoke('library:refreshItem', itemId)
+    refreshItem: (itemId: string) => ipcRenderer.invoke('library:refreshItem', itemId),
+    deleteItem: (itemId: string) => ipcRenderer.invoke('library:deleteItem', itemId)
   },
   identify: {
     search: (kind, search) => ipcRenderer.invoke('identify:search', kind, search),

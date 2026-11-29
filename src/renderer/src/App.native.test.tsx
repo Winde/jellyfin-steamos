@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDetail, JellyfinApi, NativeClosedEvent, Settings } from '@shared/types'
 import { defaultWatchingSort } from '@shared/settings'
@@ -36,6 +36,7 @@ const detail: ItemDetail = {
   episodeIndex: null,
   premiereDate: null,
   available: true,
+  canDelete: true,
   seasons: [],
   people: [],
   similar: [],
@@ -48,6 +49,7 @@ let start: ReturnType<typeof vi.fn>
 let uiReady: ReturnType<typeof vi.fn>
 let quit: ReturnType<typeof vi.fn>
 let homeFetch: ReturnType<typeof vi.fn>
+let deleteItem: ReturnType<typeof vi.fn>
 let settings: Settings
 
 function mountApp(): void {
@@ -85,6 +87,12 @@ function mountApp(): void {
       stop: async () => true,
       resume: async () => true,
       stopped: async () => []
+    },
+    library: {
+      scan: async () => ({ started: true, message: '' }),
+      refreshMetadata: async () => ({ started: true, message: '' }),
+      refreshItem: async () => ({ started: true, message: '' }),
+      deleteItem
     },
     playback: {
       open: async () => null,
@@ -175,6 +183,7 @@ beforeEach(() => {
   uiReady = vi.fn()
   quit = vi.fn()
   homeFetch = vi.fn(async () => home)
+  deleteItem = vi.fn(async () => ({ deleted: true, message: 'Deleted from the server.' }))
   window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia
   Element.prototype.scrollIntoView = vi.fn()
   HTMLMediaElement.prototype.pause = vi.fn()
@@ -246,5 +255,53 @@ describe('fix match', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fix match' })).toBeNull())
     expect(document.activeElement).toBe(fix)
+  })
+})
+
+describe('delete content', () => {
+  const title = /Delete “First Light”/
+
+  it('asks first and cancels on Back without deleting', async () => {
+    await openFirstItem()
+    const del = screen.getByRole('button', { name: 'Delete' })
+
+    del.focus()
+    fireEvent.click(del)
+    const dialog = await screen.findByRole('dialog', { name: title })
+    expect(within(dialog).getByText(/cannot be undone/)).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull())
+    expect(deleteItem).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(del)
+  })
+
+  it('deletes once, leaves the item page and refreshes the previous screen', async () => {
+    await openFirstItem()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog', { name: title })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deleteItem).toHaveBeenCalledWith('movie-1'))
+    expect(deleteItem).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByTestId('play')).toBeNull())
+    await waitFor(() => expect(homeFetch).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps the dialog open with the server message when it refuses', async () => {
+    deleteItem.mockResolvedValue({
+      deleted: false,
+      message: 'The server did not allow deleting this item.'
+    })
+    await openFirstItem()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog', { name: title })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(await screen.findByText('The server did not allow deleting this item.')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: title })).toBeTruthy()
+    expect(screen.getByTestId('play')).toBeTruthy()
   })
 })

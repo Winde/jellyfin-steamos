@@ -182,6 +182,7 @@ export function registerIpc(): void {
   ipcMain.handle('library:scan', () => client.scanLibraries())
   ipcMain.handle('library:refreshMetadata', () => client.refreshMetadata())
   ipcMain.handle('library:refreshItem', (_event, itemId: string) => client.refreshItemMetadata(itemId))
+  ipcMain.handle('library:deleteItem', (_event, itemId: string) => client.deleteItem(itemId))
 
   ipcMain.handle('identify:search', (_event, kind: IdentifyKind, search: string) =>
     client.searchRemoteMatches(kind, search)

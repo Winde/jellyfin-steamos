@@ -87,6 +87,8 @@ export interface BaseItem {
   ProviderIds?: Record<string, string>
   IsFolder?: boolean
   LocationType?: string
+  /** The current account may delete this item and its files. */
+  CanDelete?: boolean
 }
 
 export interface QueryResult<T = BaseItem> {

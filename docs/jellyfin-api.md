@@ -607,6 +607,20 @@ POST /Items/RemoteSearch/Apply/{itemId}?replaceAllImages=true
 - Because all metadata is replaced, local edits on the item are lost. Say so in
   the UI before applying.
 
+**Delete an item and its files**
+
+```
+DELETE /Items/{itemId}
+```
+
+- Administrator only. A 403 also comes back when the item's library does not
+  allow media deletion, so the client cannot tell the two refusals apart.
+- Removes the file on disk for every user, permanently, and a series takes its
+  episodes with it. There is no undo and no trash.
+- `BaseItemDto.CanDelete` says whether the current account may delete that item;
+  it is false for virtual items such as collections.
+- After success, drop cached pages and re-read the screens: the item is gone.
+
 ## 7. Pitfalls
 
 - **Ticks everywhere.** Never pass milliseconds to `PositionTicks` or

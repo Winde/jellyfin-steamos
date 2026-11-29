@@ -226,6 +226,12 @@ Sort   [Newest] [Oldest] [A-Z] [Z-A]               ← sort row
   images. It is administrator-only and separate from a library scan.
 - **Fix match** opens the identify dialog when the metadata is missing or came
   from the wrong title. It is administrator-only, like Refresh metadata.
+- **Delete** appears only when the server sets `CanDelete`, which covers both an
+  administrator account and a library that allows media deletion. It opens a
+  confirmation naming the item and saying the file is removed for every user;
+  Cancel is focused first and the request runs once. Success closes the page and
+  refreshes the previous screen, because the item no longer exists; a refusal
+  stays in the dialog as an error.
 
 ### 6.2 Series
 

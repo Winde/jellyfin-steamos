@@ -1467,6 +1467,10 @@ button {
   gap: 10px;
 }
 
+.dialog > .note {
+  margin: 0 0 22px;
+}
+
 .dialog--updates {
   width: min(720px, 92vw);
 }

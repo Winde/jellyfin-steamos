@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Heart, HeartSolid } from 'iconoir-react'
-import type { Card, IdentifyTarget, ItemDetail as ItemDetailData } from '@shared/types'
+import type { Card, DeleteTarget, IdentifyTarget, ItemDetail as ItemDetailData } from '@shared/types'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
 import { Row } from '../components/Row'
@@ -25,6 +25,7 @@ interface DetailProps {
   onOpenSeries: (id: string, title: string) => void
   onPlay: (itemId: string, startAtMs?: number) => void
   onFixMatch: (target: IdentifyTarget) => void
+  onDelete: (target: DeleteTarget) => void
   refreshKey?: number
   onDataChanged?: () => void
 }
@@ -36,6 +37,7 @@ export function Detail({
   onOpenSeries,
   onPlay,
   onFixMatch,
+  onDelete,
   refreshKey = 0,
   onDataChanged
 }: DetailProps): React.JSX.Element | null {
@@ -380,6 +382,18 @@ export function Detail({
                 title="Choose the right title when the metadata is missing or wrong"
               >
                 Fix match
+              </button>
+            ) : null}
+            {data.canDelete && data.available ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() => onDelete({ id: data.id, title: data.title, kind: data.kind })}
+                title="Remove this item and its files from the server, for everyone"
+              >
+                Delete
               </button>
             ) : null}
           </div>

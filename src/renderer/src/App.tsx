@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   Card,
+  DeleteTarget,
   HomeData,
   IdentifyTarget,
   LibraryView,
@@ -17,7 +18,7 @@ import { IdentifyDialog } from './components/IdentifyDialog'
 import { LicencesDialog } from './components/LicencesDialog'
 import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
 import { DelayedSpinner } from './components/ui'
-import { cleanError } from './lib/errors'
+import { cleanError, errorMessage } from './lib/errors'
 import { Onboarding } from './screens/Onboarding'
 import { Home } from './screens/Home'
 import { Browse } from './screens/Browse'
@@ -36,6 +37,17 @@ const NATIVE_NOTICE_MS = 6000
 function fallbackNotice(reason?: string | null): string {
   const text = reason?.trim().replace(/\.$/, '')
   return text ? `${text}. Using the Web player.` : 'Native player unavailable. Using the Web player.'
+}
+
+/** What the confirmation says the destructive action will remove. */
+function deleteMessage(kind: DeleteTarget['kind']): string {
+  if (kind === 'series') {
+    return 'This removes the series and all of its episode files from the server for every user. It cannot be undone.'
+  }
+  if (kind === 'season') {
+    return 'This removes the season and all of its episode files from the server for every user. It cannot be undone.'
+  }
+  return 'This removes the file from the server for every user. It cannot be undone.'
 }
 
 type Route =
@@ -79,6 +91,9 @@ export default function App(): React.JSX.Element {
   const [native, setNative] = useState<{ itemId: string; startAtMs?: number } | null>(null)
   const [nativeNotice, setNativeNotice] = useState<string | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [licences, setLicences] = useState(false)
   const [identify, setIdentify] = useState<IdentifyTarget | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
@@ -93,6 +108,8 @@ export default function App(): React.JSX.Element {
   const nativePrewarmed = useRef(false)
   const inputGraceUntil = useRef(0)
   const dialogReturn = useRef<HTMLElement | null>(null)
+  const deleteReturn = useRef<HTMLElement | null>(null)
+  const deletingRef = useRef(false)
   const identifyReturn = useRef<HTMLElement | null>(null)
   const licencesReturn = useRef<HTMLElement | null>(null)
   const updateReturn = useRef<HTMLElement | null>(null)
@@ -440,6 +457,48 @@ export default function App(): React.JSX.Element {
     setRefreshKey((key) => key + 1)
   }, [])
 
+  const openDelete = useCallback((target: DeleteTarget) => {
+    deleteReturn.current = getFocused()
+    setDeleteError(null)
+    setDeleteTarget(target)
+  }, [])
+
+  const closeDelete = useCallback(() => {
+    setDeleteTarget(null)
+    setDeleteError(null)
+    const previous = deleteReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  /**
+   * Deleting removes the files for every user, so the dialog stays open on a
+   * refusal and the request runs once even if the press repeats. Success leaves
+   * the page that showed the item, because the item no longer exists.
+   */
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTarget || deletingRef.current) return
+    deletingRef.current = true
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const result = await window.jellyfin.library.deleteItem(deleteTarget.id)
+      if (result.deleted) {
+        clearDetailCache()
+        setDeleteTarget(null)
+        back()
+        setRefreshKey((key) => key + 1)
+      } else {
+        setDeleteError(result.message)
+      }
+    } catch (reason) {
+      setDeleteError(errorMessage(reason, 'Could not delete this item.'))
+    } finally {
+      deletingRef.current = false
+      setDeleting(false)
+    }
+  }, [back, deleteTarget])
+
   const openLicences = useCallback(() => {
     licencesReturn.current = getFocused()
     setLicences(true)
@@ -550,6 +609,10 @@ export default function App(): React.JSX.Element {
         cancelSignOut()
         return
       }
+      if (deleteTarget) {
+        if (!deleting) closeDelete()
+        return
+      }
       if (identify) {
         closeIdentify()
         return
@@ -603,6 +666,21 @@ export default function App(): React.JSX.Element {
         return
       }
       if (action === 'back') cancelSignOut()
+      return
+    }
+    // Deleting is modal once opened: the request cannot be cancelled, so keys
+    // do nothing while it runs, and Back is the cancel action afterwards.
+    if (deleteTarget) {
+      if (deleting) return
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back') closeDelete()
       return
     }
     // Identify is modal too: arrows stay inside the dialog and A activates the
@@ -784,6 +862,7 @@ export default function App(): React.JSX.Element {
             onOpenSeries={(id) => openSeries(id)}
             onPlay={play}
             onFixMatch={openIdentify}
+            onDelete={openDelete}
             refreshKey={refreshKey}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
           />
@@ -838,6 +917,33 @@ export default function App(): React.JSX.Element {
           actions={[
             { label: 'Cancel', onSelect: cancelSignOut, variant: 'primary' },
             { label: 'Sign out', onSelect: () => void signOut(), variant: 'danger' }
+          ]}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={`Delete “${deleteTarget.title}”?`}
+          message={deleteMessage(deleteTarget.kind)}
+          error={deleteError}
+          onCancel={() => {
+            if (!deleting) closeDelete()
+          }}
+          actions={[
+            {
+              label: 'Cancel',
+              onSelect: () => {
+                if (!deleting) closeDelete()
+              },
+              variant: 'primary'
+            },
+            {
+              label: deleting ? 'Deleting…' : 'Delete',
+              onSelect: () => {
+                if (!deleting) void confirmDelete()
+              },
+              variant: 'danger'
+            }
           ]}
         />
       ) : null}

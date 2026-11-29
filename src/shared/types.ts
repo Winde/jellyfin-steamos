@@ -64,6 +64,12 @@ export interface LibraryScanResult {
   message: string
 }
 
+/** Outcome of asking Jellyfin to delete an item and its files. */
+export interface DeleteItemResult {
+  deleted: boolean
+  message: string
+}
+
 export interface SeasonBlock {
   id: string
   title: string
@@ -72,6 +78,13 @@ export interface SeasonBlock {
 }
 
 export type DetailKind = 'movie' | 'series' | 'season' | 'episode' | 'collection'
+
+/** The item a delete confirmation is about. */
+export interface DeleteTarget {
+  id: string
+  title: string
+  kind: DetailKind
+}
 
 /** What kind of item a stopped entry hides. */
 export type StoppedKind = 'series' | 'movie'
@@ -113,6 +126,8 @@ export interface ItemDetail {
   premiereDate: string | null
   /** False for a metadata-only episode placeholder with no playable file. */
   available: boolean
+  /** The server allows this account to delete the item and its files. */
+  canDelete: boolean
   seasons: SeasonBlock[]
   people: Card[]
   similar: Card[]
@@ -445,6 +460,12 @@ export interface JellyfinApi {
     refreshMetadata(): Promise<LibraryScanResult>
     /** Ask Jellyfin to refresh metadata/images for one movie, series or episode. */
     refreshItem(itemId: string): Promise<LibraryScanResult>
+    /**
+     * Delete one item and its files from the server, for every user. The server
+     * only allows it for an administrator and only where the library permits
+     * media deletion, so a refusal comes back as `deleted: false`.
+     */
+    deleteItem(itemId: string): Promise<DeleteItemResult>
   }
   favourites: {
     toggle(itemId: string, on: boolean): Promise<boolean>

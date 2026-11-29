@@ -6,6 +6,7 @@ import type {
   BrowsePage,
   BrowseSort,
   Card,
+  DeleteItemResult,
   DetailKind,
   DiscoveredServer,
   HomeData,
@@ -549,6 +550,40 @@ export class JellyfinClient {
     }
   }
 
+  /**
+   * Delete one item and its files. The server allows this only for an
+   * administrator, and newer servers also require the library to permit media
+   * deletion, so a refusal is a normal result rather than a thrown error.
+   */
+  async deleteItem(itemId: string): Promise<DeleteItemResult> {
+    const session = this.requireSession()
+    try {
+      await this.request<void>(session.serverUrl, `/Items/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+        token: session.token
+      })
+      this.options.homeStore.clear()
+      this.options.pageStore.clear()
+      this.clearContentCache()
+      this.options.onDataChanged?.()
+      return { deleted: true, message: 'Deleted from the server.' }
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status === 401 || error.status === 403) {
+          return {
+            deleted: false,
+            message:
+              'The server did not allow deleting this item. Deleting needs a Jellyfin administrator account and a library that allows media deletion.'
+          }
+        }
+        if (error.status === 404) {
+          return { deleted: false, message: 'That item is no longer in the library.' }
+        }
+      }
+      throw error
+    }
+  }
+
   private async refreshItem(itemId: string): Promise<void> {
     const session = this.requireSession()
     await this.request<void>(
@@ -883,6 +918,7 @@ export class JellyfinClient {
       episodeIndex: item.IndexNumber ?? null,
       premiereDate: item.PremiereDate ?? null,
       available: item.LocationType !== 'Virtual',
+      canDelete: Boolean(item.CanDelete),
       seasons: [],
       people: [],
       similar: [],

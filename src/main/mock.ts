@@ -199,6 +199,7 @@ function detailFor(id: string): ItemDetail {
     episodeIndex: isEpisode ? Number(index?.[2] ?? 3) : null,
     premiereDate: episode?.premiereDate ?? null,
     available,
+    canDelete: true,
     seasons: isSeries
       ? [
           { id: 'season-1', title: 'Season 1', index: 1, episodes: seasonOne },
@@ -298,6 +299,10 @@ export function registerMockIpc(): void {
   ipcMain.handle('library:refreshItem', () => ({
     started: true,
     message: 'Demo mode: a real Jellyfin server metadata refresh is not available.'
+  }))
+  ipcMain.handle('library:deleteItem', () => ({
+    deleted: true,
+    message: 'Demo mode: a real Jellyfin server would remove this item and its files.'
   }))
 
   ipcMain.handle('identify:search', (_event, _kind: string, query: string) => {

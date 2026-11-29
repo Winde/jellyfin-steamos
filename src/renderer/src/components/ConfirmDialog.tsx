@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { focusWithin } from '../nav/focus'
+import { ErrorNote } from './ui'
 
 export interface DialogAction {
   label: string
@@ -11,11 +12,14 @@ export function ConfirmDialog({
   title,
   message,
   actions,
+  error,
   onCancel
 }: {
   title: string
   message: string
   actions: DialogAction[]
+  /** Shown inside the dialog when the server refused the action. */
+  error?: string | null
   onCancel: () => void
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
@@ -35,6 +39,7 @@ export function ConfirmDialog({
       >
         <h2 className="dialog__title">{title}</h2>
         <p className="dialog__message">{message}</p>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
         <div className="dialog__actions" data-focus-row>
           {actions.map((action) => (
             <button
