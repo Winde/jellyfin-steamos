@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Item pages have **Delete** when the server's `CanDelete` allows it. A
+  confirmation names the item and says the files are removed for every user;
+  deletion needs an administrator account and a library that allows media
+  deletion, and the previous screen refreshes afterwards.
+
 ## 0.8.0
 
 - New **Your shows** Home shelf: one card per started series with an episode

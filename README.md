@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.8.0.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.9.0.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched. An
 optional native mpv engine adds HDR direct play on SteamOS.
 
@@ -92,7 +92,7 @@ disabled when no mpv is found. Steam Deck/TV HDR acceptance is not complete
 yet; see [docs/native-player.md](docs/native-player.md) for controls, HDR,
 prewarm, security and current limits.
 
-## What works in 0.8.0
+## What works in 0.9.0
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Your shows, Next up, Upcoming episodes, My media,
@@ -148,6 +148,10 @@ prewarm, security and current limits.
   seasons and episodes for a series. It searches by name, not the year parsed
   from the file, so a title like *Blade Runner 2099* (read as year 2099) can
   still be matched. Administrator action, like Refresh metadata.
+- **Delete** on an item page removes the item and its files from the server for
+  every user, after a confirmation that names what goes. The button follows the
+  server's own `CanDelete`, so it is offered only to an administrator on a
+  library that allows media deletion.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
   Settings shows the Electron display, Chromium media-query, session and
   Wayland signals, and Force HDR lets a SteamOS display be tested anyway.
