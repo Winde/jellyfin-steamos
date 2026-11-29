@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+- Seeking a long film no longer means hundreds of 10-second presses. Tap
+  left/right for ±10 s; hold to scrub and the target accelerates through 1, 3,
+  10 and 30 minutes per second, with a pill showing the step and the target
+  time. A held seek pauses the picture and resumes on release.
+- The paused scrubber moves with the same acceleration, so it can cross an
+  hour in a couple of seconds.
+- The native mpv player gains the same held seek and, for parity with the Web
+  player, a paused scrubber: Up while paused, left/right to move the marker,
+  A to jump.
+- The scrub preview, the playhead and the pill are measured against the
+  timeline itself, and the release lands on the target the marker showed.
+
 ## 0.11.0
 
 - A month release calendar with All releases, New series and New seasons views.
