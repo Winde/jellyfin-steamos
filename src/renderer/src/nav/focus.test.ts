@@ -159,6 +159,59 @@ describe('spatial focus', () => {
     expect(getFocused()).toBe(home)
   })
 
+  it('enters a detail pane from a master item and returns to the selected item', () => {
+    document.body.innerHTML = `
+      <nav class="rail"><button id="rail" data-focus></button></nav>
+      <div class="settings-layout">
+        <nav class="settings-master" data-focus-group="settings-master">
+          <button id="master" class="settings-master__item" data-focus data-active="true"
+            data-focus-enter="[data-settings-detail]"></button>
+        </nav>
+        <div id="detail" data-settings-detail data-focus-group="settings-detail"
+          data-focus-return=".settings-master__item[data-active='true']">
+          <div class="tabs" data-focus-row>
+            <button id="one" data-focus></button><button id="two" data-focus></button>
+          </div>
+          <button id="below" data-focus></button>
+        </div>
+      </div>`
+    const rail = document.getElementById('rail')!
+    const master = document.getElementById('master')!
+    const one = document.getElementById('one')!
+    const two = document.getElementById('two')!
+    const below = document.getElementById('below')!
+    box(rail, -60, 20)
+    box(master, 0, 100, 200, 60)
+    box(one, 300, 100, 80, 60)
+    box(two, 420, 100, 80, 60)
+    box(below, 300, 300, 200, 60)
+
+    setFocused(master)
+    expect(move('down')).toBe(false)
+    expect(getFocused()).toBe(master)
+    expect(move('right')).toBe(true)
+    expect(getFocused()).toBe(one)
+
+    expect(move('up')).toBe(false)
+    expect(getFocused()).toBe(one)
+
+    setFocused(two)
+    expect(move('left')).toBe(true)
+    expect(getFocused()).toBe(one)
+
+    setFocused(one)
+    expect(move('left')).toBe(true)
+    expect(getFocused()).toBe(master)
+
+    setFocused(below)
+    expect(move('left')).toBe(true)
+    expect(getFocused()).toBe(master)
+
+    // From the master itself, Left still opens the app rail.
+    expect(move('left')).toBe(true)
+    expect(getFocused()).toBe(rail)
+  })
+
   it('ignores disabled and invisible controls', () => {
     document.body.innerHTML = `
       <button id="off" data-focus disabled></button>

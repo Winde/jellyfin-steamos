@@ -17,7 +17,12 @@ import type {
  */
 
 const server = { url: 'http://demo.local:8096', name: 'Demo Server', version: 'demo', id: 'demo' }
-const user = { id: 'demo-user', name: 'Viewer', serverName: 'Demo Server' }
+const user = {
+  id: 'demo-user',
+  name: 'Viewer',
+  serverName: 'Demo Server',
+  isAdministrator: true
+}
 const session: SessionInfo = { signedIn: true, server, user, storage: 'keyring' }
 
 function escape(text: string): string {

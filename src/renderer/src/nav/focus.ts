@@ -63,6 +63,16 @@ function candidates(scope?: ParentNode): HTMLElement[] {
   )
 }
 
+/** A data attribute names a selector; an invalid one must not break navigation. */
+function queryOne(selector: string | undefined): HTMLElement | null {
+  if (!selector) return null
+  try {
+    return document.querySelector<HTMLElement>(selector)
+  } catch {
+    return null
+  }
+}
+
 interface Box {
   left: number
   top: number
@@ -340,11 +350,47 @@ export function move(direction: Direction, scope?: ParentNode): boolean {
   const fromRail = Boolean(from.closest('.rail'))
   const pool = candidates(scope)
   const horizontalPool = fromRail ? pool : pool.filter((element) => !element.closest('.rail'))
+
+  // A master item can name the pane it opens. Right then enters the first
+  // control there instead of stopping because no control is vertically aligned.
+  if (!scope && !fromRail && direction === 'right') {
+    const target = queryOne(from.closest<HTMLElement>('[data-focus-enter]')?.dataset.focusEnter)
+    if (target) {
+      const first = candidates(target)[0]
+      if (first) {
+        setFocused(first, true, false)
+        return true
+      }
+    }
+  }
+
+  // A detail pane can name the control Left returns to. Only take it when no
+  // control inside the pane lies further left, so horizontal rows keep working.
+  if (!scope && !fromRail && direction === 'left') {
+    const pane = from.closest<HTMLElement>('[data-focus-return]')
+    const selector = pane?.dataset.focusReturn
+    if (pane && selector) {
+      const inPane = pool.filter((element) => pane.contains(element))
+      if (!pick(from, inPane, 'left')) {
+        const target = queryOne(selector)
+        if (target && !target.matches(':disabled') && isVisible(target)) {
+          setFocused(target, true, false)
+          return true
+        }
+      }
+    }
+  }
+
   const vertical = direction === 'up' || direction === 'down'
+  // Panes can keep vertical movement inside themselves; Left/Right cross them.
+  const group = from.closest<HTMLElement>('[data-focus-group]')
+  const verticalPool = group
+    ? pool.filter((element) => element.closest('[data-focus-group]') === group)
+    : pool
   const next = vertical
     ? !scope
-      ? pickVertical(from, pool, direction)
-      : pick(from, pool, direction)
+      ? pickVertical(from, verticalPool, direction)
+      : pick(from, verticalPool, direction)
     : pick(from, horizontalPool, direction)
   if (next) {
     setFocused(next, true, vertical && !scope)

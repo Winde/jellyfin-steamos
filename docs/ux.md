@@ -30,8 +30,10 @@ interaction contract; the architecture is in [plan.md](plan.md).
   while it holds focus. The content area reserves 64 px normally and shifts to
   232 px while the rail is focused, so the labels never cover the page.
 - Every screen is a vertical scroller made of horizontal rows, or a grid whose
-  rows behave like horizontal rows.
-- Pinned headers (detail title, browse tabs) do not scroll with the rows.
+  rows behave like horizontal rows. Settings is the exception: a 300 px master
+  list and a detail pane, each with its own scroller.
+- Pinned headers (detail title, browse tabs, the Settings detail header) do not
+  scroll with the content.
 - The player and dialogs cover the whole window. The route behind them stays
   mounted.
 
@@ -70,10 +72,11 @@ Order:
 5. (space)
 6. Libraries configured for the rail: one entry per Jellyfin library, with a
    Movies or TV icon.
-7. User / server chip (opens Settings)
-8. Settings
-9. Check for updates / version
-10. Sign out (or Switch user)
+7. Refresh content
+8. Settings, with an accent dot when an update is available
+9. Sign out (or Switch user)
+10. User / server chip (opens Settings → Account)
+11. Version
 
 Collapsed state: 20 px icon, centered, 48 px item height.
 Expanded state: icon + label, 18 px gap, current section has the accent icon and
@@ -133,17 +136,18 @@ Home
 - Your shows uses series posters: one card per started series with an episode
   after the furthest one watched. The subtitle says `Next`, `Continue`,
   `Upcoming` or `Missing`, so a caught-up show with an announced or missing
-  episode stays on the shelf. Ordering follows the Manage Home rules; the default
-  is an episode ready now first, then the most recently watched show. The rules,
-  local stop list and upstream proposal are in
+  episode stays on the shelf. Ordering follows the Home & menus → Your shows
+  rules; the default is an episode ready now first, then the most recently
+  watched show. The rules, local stop list and upstream proposal are in
   [client-side-enhancements.md](client-side-enhancements.md).
 - Upcoming episodes uses the same landscape episode tile for unaired virtual
   episodes, soonest first.
 - Recently added episodes uses the same landscape episode tile, sorted by the
   library's DateCreated.
 - My media uses wide cards with the library name and item count.
-- Poster and landscape are per-shelf choices in Manage Home. Defaults: episode
-  shelves landscape, movie, Your shows and Favourites shelves poster.
+- Poster and landscape are per-shelf choices in Home & menus → Shelves.
+  Defaults: episode shelves landscape, movie, Your shows and Favourites shelves
+  poster.
 - A poster-shaped episode uses its series poster, so a portrait frame never
   holds a cropped still. A landscape movie uses its backdrop when Jellyfin has
   one, otherwise it falls back to the poster.
@@ -426,58 +430,86 @@ Search
 
 ### Settings
 
-A normal screen in the stack with a vertical list of rows (not a modal):
+Settings is a master–detail screen in the stack, not a modal. The master lists
+six destinations with a one-line summary of their current values; the detail
+shows one destination at a time. The Server destination is absent unless the
+signed-in account is an administrator.
+
+| Master | Detail | Scope |
+|---|---|---|
+| Playback | Maximum bitrate, engine, HDR, next episode | This device |
+| Languages | Audio order, subtitle order and defaults | This device |
+| Home & menus | Shelves, Your shows order, stopped shows, rail libraries | This device; stopped shows this account |
+| Account | User, server, credential storage, sign out | This account |
+| Server | Scan libraries, refresh metadata | Server-wide, administrator |
+| About | Version, updates, licences | This app |
+
+Focus and saving:
+
+- Settings opens on the selected master item, normally Playback or the last
+  destination used in this session. Up/down selects a destination and previews
+  it in the detail; right or A enters the first control; left at the detail's
+  leading edge returns to the selected destination; Back leaves Settings.
+- Every change saves immediately. The detail header reports `Saving…`, `Saved`
+  or `Couldn't save`; a failure rolls the control back to the last confirmed
+  value and shows the error in the detail.
+- Long explanations and technical diagnostics sit behind a **Details**
+  disclosure, never the safety-facing parts of a confirmation.
+
+Destinations:
 
 - **Playback**
   - Maximum bitrate: 4 / 8 / 12 / 20 / 40 / 80 / 120 Mbps or No limit.
-  - Autoplay next episode: on/off.
+  - Playback engine: Web or Native (mpv), with mpv availability and version.
+  - HDR: Auto / Force HDR / Off. Auto follows the detected display and the
+    Chromium dynamic-range signal. Detection details (Electron display,
+    Chromium media-query, session and Wayland signals) are behind **Details**.
+    Force HDR advertises HDR anyway; the TV's HDR indicator is the real
+    confirmation. Off converts HDR sources to SDR.
+  - Next episode: Autoplay or Ask first.
+- **Languages**
   - Preferred audio languages: an ordered list; the first matching track wins.
   - Preferred subtitle languages: an ordered list, each language with its own
     On/Off default. Only On languages turn subtitles on automatically. With no
     languages configured the server's default is used; if preferences exist but
-    none match, subtitles stay off.
-  - HDR: Auto / Force HDR / Off. Auto follows the detected display and the
-    Chromium dynamic-range signal. When detection fails, the section shows the
-    Electron display, Chromium media-query, session and Wayland signals. Force
-    HDR advertises HDR anyway; the TV's HDR indicator is the real confirmation.
-    Off converts HDR sources to SDR.
-  - Skip intro automatically: off by default.
-- **Content refresh**
-  - Jellyfin's WebSocket library event refreshes Home, Browse, Favourites and
-    the open Detail page when a scan adds content.
-  - **Refresh content** in the rail re-reads the same screens manually and
-    re-reads the library list.
-- **Home**
-  - A Manage Home screen lists every shelf: Continue watching, Your shows, Next
-    up, Upcoming episodes, My media, Recently added movies, Recently added
-    episodes and Favourites.
-  - Move shelves up or down, hide them, show them again later, hide watched
-    cards per shelf, choose **Poster** or **Landscape** per shelf, or reset
-    Home. My media stays wide because a library card carries its name and
-    item count.
-  - **Your shows order** is a precedence list of rules: has an episode ready
-    now, last watched episode, episode in progress, next episode air date and
-    title. Move a rule up or down or turn it off; the first rule that separates
-    two shows decides their order.
-  - Hidden shelves stay in the manager, not on Home, so Home is not cluttered
-    with a show/hide control.
-- **Libraries in the rail**
-  - Show all libraries by default.
-  - Toggle individual libraries so Series, Movies and other Jellyfin libraries
-    get their own rail entry.
-- **Library maintenance**
+    none match, subtitles stay off. The player can override both for the current
+    playback.
+- **Home & menus**
+  - **Shelves** lists every shelf: Continue watching, Your shows, Next up,
+    Upcoming episodes, My media, Recently added movies, Recently added episodes
+    and Favourites. Move shelves up or down, hide them, show them again later,
+    hide watched cards per shelf, choose **Poster** or **Landscape** per shelf,
+    or reset Home. My media stays wide because a library card carries its name
+    and item count.
+  - **Your shows** is a precedence list of rules: has an episode ready now, last
+    watched episode, episode in progress, next episode air date and title. Move
+    a rule up or down or turn it off; the first rule that separates two shows
+    decides their order.
+  - **Stopped** lists series and movies stopped on this account and offers
+    Restore. It is stored per account and device, not in `settings.json`.
+  - **Rail** shows all libraries by default, or toggles individual libraries so
+    Series, Movies and other Jellyfin libraries get their own rail entry.
+- **Account**
+  - Current user, server and credential storage. **Sign out** is here, with the
+    same confirmation as the rail shortcut.
+- **Server**
   - **Scan libraries** asks Jellyfin to rescan all libraries. The server removes
     items whose files are gone when the scan completes; the client cannot read
-    the server filesystem. Requires an administrator account.
+    the server filesystem.
   - **Refresh metadata** re-fetches metadata and replaces existing images from
     the provider for every library. It is separate from a scan, can take several
-    minutes, and may overwrite custom images. Requires an administrator account.
-  - Live updates or **Refresh content** apply the result.
-- **Account**
-  - Current user and server. Sign out lives in the left menu.
+    minutes, and may overwrite custom images.
+  - Both ask for confirmation first and only appear for administrators. Live
+    updates or **Refresh content** in the rail apply the result.
+- **About**
+  - App and platform version, **Check for updates**, and licences and notices.
+    The Settings rail item shows a dot when an update is available.
+  - The update action lives here; Refresh content stays in the rail because it
+    is an action, not a preference.
 
 Settings are stored in `settings.json` in main, per app install (not per
-account).
+account). The detail header names the scope of each destination; stopped shows
+are the one account-scoped list.
 
 ## 10. Focus rules
 
@@ -497,13 +529,17 @@ Ported from Beacon; these are the invariants every screen must keep.
 5. Up/down do not cross between the rail and content.
 6. Dialogs, menus and the on-screen keyboard pass a `scope` to `move()`, so focus
    cannot escape. Search keeps Left/Right between its keyboard and results.
-7. Real DOM focus follows the highlight; text inputs, `:focus-within` and
+7. Settings uses `data-focus-enter` on a master item to name the pane Right
+   enters, and `data-focus-return` on the detail to name the selected master
+   item Left returns to. `data-focus-group` keeps Up/Down inside the master or
+   the detail; Left inside a horizontal row still stays in that row.
+8. Real DOM focus follows the highlight; text inputs, `:focus-within` and
    accessibility depend on it.
-8. Focus is set in `useLayoutEffect` before paint. A page transition snapshots
+9. Focus is set in `useLayoutEffect` before paint. A page transition snapshots
    the screen after commit, so a passive effect would capture no highlight.
-9. Back restores the previous route's focus and scroll. If the saved element is
-   gone, focus the screen's first candidate.
-10. The player does not use the focus engine. It has its own explicit
+10. Back restores the previous route's focus and scroll. If the saved element is
+    gone, focus the screen's first candidate.
+11. The player does not use the focus engine. It has its own explicit
     bar/panel/scrub state machine and `tabIndex={-1}` controls.
 
 ## 11. Control map

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0
+
+- Settings is now a master–detail screen with six destinations: Playback,
+  Languages, Home & menus, Account, Server and About. The master shows the
+  current values and the detail holds one job.
+- Manage Home is folded into Home & menus as Shelves, Your shows, Stopped and
+  Rail tabs; the separate screen is gone.
+- Server maintenance is administrator-only and asks for confirmation before it
+  starts. Check for updates moved to About; the Settings rail item shows a dot
+  when a release is waiting.
+- Account now shows credential storage and Sign out; the rail account chip opens
+  it.
+- Fixed focus-ring clipping on the first tag in a detail row, disclosure
+  spacing, and detail scrolling to the last focused control.
+- Settings are still stored per device; the screen now labels the scope of each
+  choice honestly.
+
 ## 0.9.0
 
 - Item pages have **Delete** when the server's `CanDelete` allows it. A

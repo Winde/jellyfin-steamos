@@ -11,6 +11,8 @@ export interface StoredSession {
   serverVersion: string
   userId: string
   userName: string
+  /** Last known server policy; refreshed from /Users/Me on launch. */
+  isAdministrator?: boolean
   token: string
   deviceId: string
 }
@@ -149,6 +151,7 @@ export function userInfo(session: StoredSession): UserInfo {
   return {
     id: session.userId,
     name: session.userName,
-    serverName: session.serverName
+    serverName: session.serverName,
+    isAdministrator: session.isAdministrator === true
   }
 }

@@ -189,6 +189,8 @@ export interface UserInfo {
   id: string
   name: string
   serverName: string
+  /** The account may use server-wide administration surfaces. */
+  isAdministrator?: boolean
 }
 
 export type CredentialStorage = 'keyring' | 'plaintext' | 'unavailable'

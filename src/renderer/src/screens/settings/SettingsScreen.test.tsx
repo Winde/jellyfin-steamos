@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { JellyfinApi, LibraryView, SessionInfo, Settings } from '@shared/types'
+import { DEFAULT_HOME_ORDER, defaultWatchingSort } from '@shared/settings'
+import { setFocused } from '../../nav/focus'
+import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen'
+
+const libraries: LibraryView[] = [
+  { id: 'movies', name: 'Movies', collectionType: 'movies', itemTypes: [] },
+  { id: 'shows', name: 'Shows', collectionType: 'tvshows', itemTypes: [] }
+]
+
+function baseSettings(): Settings {
+  return {
+    maxBitrate: 120_000_000,
+    autoplayNext: true,
+    preferredAudioLanguages: [],
+    preferredSubtitleLanguages: [],
+    homeOrder: [...DEFAULT_HOME_ORDER],
+    hiddenHomeRows: [],
+    hideWatchedRows: [],
+    homeRowShapes: {},
+    watchingSort: defaultWatchingSort(),
+    railLibraries: null,
+    hdrMode: 'auto',
+    playerEngine: 'web'
+  }
+}
+
+function session(administrator: boolean): SessionInfo {
+  return {
+    signedIn: true,
+    server: { url: 'http://tv', name: 'Jellyfin', version: '10.10.7', id: 's1' },
+    user: {
+      id: 'u1',
+      name: 'carlo',
+      serverName: 'Jellyfin',
+      isAdministrator: administrator
+    },
+    storage: 'keyring'
+  }
+}
+
+let settings: Settings
+let setSettings: ReturnType<typeof vi.fn>
+let scan: ReturnType<typeof vi.fn>
+let refreshMetadata: ReturnType<typeof vi.fn>
+let resume: ReturnType<typeof vi.fn>
+let stopped: Awaited<ReturnType<JellyfinApi['watching']['stopped']>>
+
+function mount(overrides: Partial<SettingsScreenProps> = {}): {
+  onSignOut: ReturnType<typeof vi.fn>
+  onCheckForUpdates: ReturnType<typeof vi.fn>
+  onLicences: ReturnType<typeof vi.fn>
+  onSettingsChanged: ReturnType<typeof vi.fn>
+} {
+  const onSignOut = vi.fn()
+  const onCheckForUpdates = vi.fn()
+  const onLicences = vi.fn()
+  const onSettingsChanged = vi.fn()
+
+  window.jellyfin = {
+    settings: {
+      get: async () => settings,
+      set: setSettings
+    },
+    catalog: {
+      browse: async () => ({ libraries })
+    },
+    native: {
+      status: async () => ({
+        available: true,
+        engine: settings.playerEngine,
+        platform: 'linux',
+        path: '/usr/bin/mpv',
+        version: '0.42',
+        prewarmed: false,
+        playing: false,
+        reason: null
+      })
+    },
+    app: {
+      displayInfo: async () => ({
+        hdr: false,
+        colorDepth: 24,
+        depthPerComponent: 8,
+        colorSpace: 'srgb',
+        summary: 'SDR · 24-bit · sRGB'
+      }),
+      platform: async () => 'linux'
+    },
+    watching: {
+      stopped: async () => stopped,
+      resume
+    },
+    library: {
+      scan,
+      refreshMetadata
+    }
+  } as unknown as JellyfinApi
+
+  render(
+    <SettingsScreen
+      session={session(true)}
+      version="0.9.0"
+      knownUpdate={null}
+      checkingUpdate={false}
+      onLicences={onLicences}
+      onSignOut={onSignOut}
+      onCheckForUpdates={onCheckForUpdates}
+      onSettingsChanged={onSettingsChanged}
+      {...overrides}
+    />
+  )
+
+  return { onSignOut, onCheckForUpdates, onLicences, onSettingsChanged }
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+  setFocused(null)
+  settings = baseSettings()
+  stopped = []
+  setSettings = vi.fn(async (next: Partial<Settings>) => {
+    settings = { ...settings, ...next }
+    return settings
+  })
+  scan = vi.fn(async () => ({ started: true, message: 'Library scan started.' }))
+  refreshMetadata = vi.fn(async () => ({ started: true, message: 'Metadata refresh started.' }))
+  resume = vi.fn(async () => true)
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia
+  Element.prototype.scrollIntoView = vi.fn()
+  HTMLElement.prototype.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 100, bottom: 50, width: 100, height: 50, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+  globalThis.requestAnimationFrame = vi.fn(() => 0) as unknown as typeof requestAnimationFrame
+  globalThis.cancelAnimationFrame = vi.fn() as unknown as typeof cancelAnimationFrame
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('Settings master–detail', () => {
+  it('opens on Playback with the master focused and all sections for an administrator', async () => {
+    mount()
+
+    const playback = await screen.findByRole('button', { name: /^Playback/ })
+    expect(document.activeElement).toBe(playback)
+    expect(screen.getByRole('heading', { name: 'Playback' })).toBeTruthy()
+    for (const label of ['Languages', 'Home & menus', 'Account', 'Server', 'About']) {
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy()
+    }
+    expect(await screen.findByRole('button', { name: '80 Mbps' })).toBeTruthy()
+  })
+
+  it('selects a section on focus and enters it with A', async () => {
+    mount()
+    const languages = await screen.findByRole('button', { name: /^Languages/ })
+
+    fireEvent.focus(languages)
+    expect(await screen.findByRole('heading', { name: 'Languages' })).toBeTruthy()
+
+    fireEvent.click(languages)
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('English'))
+  })
+
+  it('saves a bitrate change and updates the master summary', async () => {
+    const { onSettingsChanged } = mount()
+    const bitrate = await screen.findByRole('button', { name: '80 Mbps' })
+
+    fireEvent.click(bitrate)
+
+    await waitFor(() => expect(setSettings).toHaveBeenCalledWith({ maxBitrate: 80_000_000 }))
+    expect(await screen.findByText('80 Mbps · Web · HDR auto')).toBeTruthy()
+    expect(onSettingsChanged).toHaveBeenCalled()
+    expect(await screen.findByText('Saved')).toBeTruthy()
+  })
+
+  it('rolls a failed save back and shows the error in the detail', async () => {
+    const { onSettingsChanged } = mount()
+    setSettings.mockRejectedValueOnce(new Error('disk full'))
+    const bitrate = await screen.findByRole('button', { name: '80 Mbps' })
+
+    fireEvent.click(bitrate)
+
+    expect(await screen.findByText('disk full')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('120 Mbps · Web · HDR auto')).toBeTruthy())
+    expect(onSettingsChanged).not.toHaveBeenCalled()
+  })
+
+  it('hides the Server section from a non-administrator', async () => {
+    mount({ session: session(false) })
+    expect(await screen.findByRole('button', { name: /^Playback/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Server/ })).toBeNull()
+  })
+
+  it('confirms a server-wide scan before starting it', async () => {
+    mount()
+    fireEvent.focus(await screen.findByRole('button', { name: /^Server/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan libraries' }))
+
+    const confirm = await screen.findByRole('group', { name: 'Scan every library?' })
+    expect(scan).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Scan libraries' }))
+
+    await waitFor(() => expect(scan).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('Library scan started.')).toBeTruthy()
+  })
+
+  it('toggles a library in the rail from the Home tabs', async () => {
+    mount()
+    fireEvent.focus(await screen.findByRole('button', { name: /^Home & menus/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Shows' }))
+
+    await waitFor(() => expect(setSettings).toHaveBeenCalledWith({ railLibraries: ['movies'] }))
+  })
+
+  it('opens the account section and asks the app to sign out', async () => {
+    const { onSignOut } = mount({ initialSection: 'account' })
+    const account = await screen.findByRole('button', { name: /^Account/ })
+    expect(document.activeElement).toBe(account)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    expect(onSignOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the app to check for updates from About', async () => {
+    const { onCheckForUpdates } = mount({ initialSection: 'about' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Check for updates' }))
+    expect(onCheckForUpdates).toHaveBeenCalledTimes(1)
+  })
+})

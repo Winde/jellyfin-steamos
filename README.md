@@ -4,7 +4,7 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.9.0.** A working movie/TV client: connect to a server, browse, search,
+**Status: 0.10.0.** A working movie/TV client: connect to a server, browse, search,
 play, resume, choose subtitles/audio/quality, favourite and mark watched. An
 optional native mpv engine adds HDR direct play on SteamOS.
 
@@ -70,8 +70,9 @@ shortcut and applies the library artwork. See
 [docs/install-steamos.md](docs/install-steamos.md) for the manual path,
 controller layout, updates and troubleshooting.
 
-Once installed, **Check for updates** at the foot of the left rail downloads and
-verifies a new AppImage and asks you to reopen the app from Steam.
+Once installed, **Settings → About → Check for updates** downloads and verifies a
+new AppImage and asks you to reopen the app from Steam. The Settings item in the
+left rail shows a dot when a release is waiting.
 
 ## Native mpv playback (experimental)
 
@@ -87,12 +88,12 @@ or the Flatpak build:
 flatpak install flathub io.mpv.Mpv
 ```
 
-Then choose **Settings → Playback engine → Native (mpv)**. The button stays
+Then choose **Settings → Playback → Engine → Native (mpv)**. The button stays
 disabled when no mpv is found. Steam Deck/TV HDR acceptance is not complete
 yet; see [docs/native-player.md](docs/native-player.md) for controls, HDR,
 prewarm, security and current limits.
 
-## What works in 0.9.0
+## What works in 0.10.0
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Your shows, Next up, Upcoming episodes, My media,
@@ -123,20 +124,21 @@ prewarm, security and current limits.
   poster per show with an episode still ahead of the furthest one watched —
   playable, missing, or not yet aired. A caught-up show with an announced or
   missing episode stays on the shelf instead of disappearing, labelled
-  "Upcoming" or "Missing". Manage Home stores a precedence list for its order:
-  an episode ready now first and the most recently watched next by default, with
-  in-progress, air-date and title rules also available. **Stop watching** on a
-  series page removes it from that shelf and from Continue watching, Next up and
-  Upcoming (starting it again, or **Add to Your shows**, brings it back). Movies
-  have **Abandon watching** on their detail page: the movie leaves Continue
-  watching, keeps its resume point, and returns when you play it again. Manage
-  Home lists stopped items and restores them. This is local to the account and
-  never marks episodes watched. The derivation and the upstream proposal are in
+  "Upcoming" or "Missing". **Settings → Home & menus → Your shows** stores a
+  precedence list for its order: an episode ready now first and the most recently
+  watched next by default, with in-progress, air-date and title rules also
+  available. **Stop watching** on a series page removes it from that shelf and
+  from Continue watching, Next up and Upcoming (starting it again, or **Add to
+  Your shows**, brings it back). Movies have **Abandon watching** on their detail
+  page: the movie leaves Continue watching, keeps its resume point, and returns
+  when you play it again. Home & menus → Stopped lists stopped items and restores
+  them. This is local to the account and never marks episodes watched. The
+  derivation and the upstream proposal are in
   [docs/client-side-enhancements.md](docs/client-side-enhancements.md).
 - Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
-  choose which libraries get their own rail entry, from Settings → Manage Home /
-  Libraries.
-- **Settings → Library maintenance → Scan libraries** asks Jellyfin to rescan all
+  choose which libraries get their own rail entry, from
+  **Settings → Home & menus** (Shelves and Rail).
+- **Settings → Server → Scan libraries** asks Jellyfin to rescan all
   libraries and remove items whose files are gone. The server does the check;
   the client cannot inspect its filesystem. **Refresh metadata** is a separate
   administrator action that re-fetches metadata and replaces images for every
@@ -153,10 +155,12 @@ prewarm, security and current limits.
   server's own `CanDelete`, so it is offered only to an administrator on a
   library that allows media deletion.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
-  Settings shows the Electron display, Chromium media-query, session and
-  Wayland signals, and Force HDR lets a SteamOS display be tested anyway.
-- **Check for updates** in the rail reads GitHub Releases, shows the notes and
-  installs a verified AppImage in place.
+  **Settings → Playback → HDR → Detection details** shows the Electron display,
+  Chromium media-query, session and Wayland signals, and Force HDR lets a SteamOS
+  display be tested anyway.
+- **Settings → About → Check for updates** reads GitHub Releases, shows the notes
+  and installs a verified AppImage in place. The Settings rail item shows a dot
+  when a release is waiting.
 - Recently added episodes for TV libraries.
 - Disk-first Home cache, with detail pages kept in memory for Back and re-reads.
   Home revalidates on focus, reconnect and server library changes.

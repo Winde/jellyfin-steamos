@@ -1,4 +1,4 @@
-import { Heart, Home, LogOut, Movie, Refresh, RefreshDouble, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
+import { Heart, Home, LogOut, Movie, Refresh, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
 import type { LibraryView } from '@shared/types'
 
 export type RailSection = 'home' | 'browse' | 'favourites' | 'search' | 'settings'
@@ -12,6 +12,7 @@ interface NavRailProps {
   onFavourites: () => void
   onSearch: () => void
   onSettings: () => void
+  onAccount?: () => void
   onLibrary?: (libraryId: string) => void
   onSignOut: () => void
   userName: string | null
@@ -19,9 +20,7 @@ interface NavRailProps {
   version: string | null
   refreshingContent?: boolean
   onRefreshContent?: () => void
-  checking?: boolean
-  availableVersion?: string | null
-  onCheckForUpdates?: () => void
+  updateAvailable?: boolean
 }
 
 export function NavRail({
@@ -33,6 +32,7 @@ export function NavRail({
   onFavourites,
   onSearch,
   onSettings,
+  onAccount,
   onLibrary,
   onSignOut,
   userName,
@@ -40,9 +40,7 @@ export function NavRail({
   version,
   refreshingContent = false,
   onRefreshContent,
-  checking = false,
-  availableVersion = null,
-  onCheckForUpdates
+  updateAvailable = false
 }: NavRailProps): React.JSX.Element {
   const item = (section: RailSection): string =>
     `rail__item${active === section ? ' is-active' : ''}`
@@ -152,47 +150,22 @@ export function NavRail({
             {refreshingContent ? 'Refreshing…' : 'Refresh content'}
           </span>
         </button>
-        {onCheckForUpdates ? (
-          <button
-            type="button"
-            className="rail__item"
-            data-focus
-            tabIndex={-1}
-            title="Check for updates"
-            disabled={checking}
-            aria-busy={checking}
-            onClick={onCheckForUpdates}
-          >
-            {checking ? (
-              <span className="rail__spinner" aria-hidden />
-            ) : (
-              <RefreshDouble
-                className="rail__icon"
-                width={20}
-                height={20}
-                strokeWidth={1.7}
-                aria-hidden
-              />
-            )}
-            <span className="rail__label">
-              {checking
-                ? 'Checking…'
-                : availableVersion
-                  ? `Update to v${availableVersion}`
-                  : 'Check for updates'}
-            </span>
-          </button>
-        ) : null}
         <button
           type="button"
           className={item('settings')}
           data-focus
           tabIndex={-1}
-          title="Settings"
+          title={updateAvailable ? 'Settings — update available' : 'Settings'}
           onClick={onSettings}
         >
           <Settings className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
           <span className="rail__label">Settings</span>
+          {updateAvailable ? (
+            <>
+              <span className="rail__badge" aria-hidden />
+              <span className="sr-only">Update available</span>
+            </>
+          ) : null}
         </button>
         <button
           type="button"
@@ -205,10 +178,17 @@ export function NavRail({
           <LogOut className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
           <span className="rail__label">Sign out</span>
         </button>
-        <div className="rail__account">
+        <button
+          type="button"
+          className="rail__account"
+          data-focus
+          tabIndex={-1}
+          title="Account settings"
+          onClick={onAccount ?? onSettings}
+        >
           <span className="rail__user">{userName ?? 'Not signed in'}</span>
           <span className="rail__server">{serverName ?? ''}</span>
-        </div>
+        </button>
         <p className="rail__version">{version ? `v${version}` : ''}</p>
       </div>
     </nav>

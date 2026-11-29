@@ -26,7 +26,7 @@ import { Favourites } from './screens/Favourites'
 import { Search } from './screens/Search'
 import { Detail, clearDetailCache } from './screens/Detail'
 import { SettingsScreen } from './screens/Settings'
-import { ManageHome } from './screens/ManageHome'
+import type { SettingsSection } from './screens/settings/types'
 import { Player, type PlayerHandle } from './player/Player'
 import { NativeHandoff, NativeNotice } from './player/NativeHandoff'
 
@@ -56,8 +56,7 @@ type Route =
   | { name: 'browse'; libraryId?: string }
   | { name: 'favourites' }
   | { name: 'search' }
-  | { name: 'settings' }
-  | { name: 'manage-home' }
+  | { name: 'settings'; section: SettingsSection }
   | { name: 'item'; id: string; card?: Card; libraryId?: string }
 
 interface Entry {
@@ -115,6 +114,7 @@ export default function App(): React.JSX.Element {
   const updateReturn = useRef<HTMLElement | null>(null)
   const focusByRoute = useRef(new Map<number, HTMLElement>())
   const seenRoutes = useRef<number[]>([])
+  const settingsSection = useRef<SettingsSection>('playback')
   const activeRouteId = useRef<number | null>(null)
   const refreshFeedback = useRef<number | undefined>(undefined)
 
@@ -292,15 +292,24 @@ export default function App(): React.JSX.Element {
     push({ name: 'favourites' })
   }, [push])
 
-  const openSettings = useCallback(() => {
-    const top = stackRef.current[stackRef.current.length - 1]
-    if (top?.route.name === 'settings') return
-    if (top?.route.name === 'manage-home') {
-      replaceTop({ name: 'settings' })
-      return
-    }
-    push({ name: 'settings' })
-  }, [push, replaceTop])
+  const openSettings = useCallback(
+    (section?: SettingsSection) => {
+      const target = section ?? settingsSection.current
+      const top = stackRef.current[stackRef.current.length - 1]
+      if (top?.route.name === 'settings') {
+        if (top.route.section !== target) {
+          replaceTop({ name: 'settings', section: target })
+        }
+        return
+      }
+      push({ name: 'settings', section: target })
+    },
+    [push, replaceTop]
+  )
+
+  const rememberSettingsSection = useCallback((section: SettingsSection) => {
+    settingsSection.current = section
+  }, [])
 
   const openLibrary = useCallback(
     (libraryId: string) => {
@@ -773,9 +782,7 @@ export default function App(): React.JSX.Element {
             ? 'search'
             : current.route.name === 'settings'
               ? 'settings'
-              : current.route.name === 'manage-home'
-                ? 'settings'
-                : current.route.name === 'item'
+              : current.route.name === 'item'
                 ? current.route.libraryId
                   ? null
                   : 'home'
@@ -832,25 +839,21 @@ export default function App(): React.JSX.Element {
         return (
           <SettingsScreen
             session={session}
-            onManageHome={() => push({ name: 'manage-home' })}
+            version={version}
+            initialSection={route.section}
+            knownUpdate={knownUpdate}
+            checkingUpdate={update?.name === 'checking'}
+            onSectionChange={rememberSettingsSection}
             onLicences={openLicences}
+            onSignOut={requestSignOut}
+            onCheckForUpdates={requestUpdateCheck}
+            onDataChanged={() => setRefreshKey((key) => key + 1)}
             onSettingsChanged={(next) => {
               setAppSettings(next)
               setAutoplayNext(next.autoplayNext)
               setRefreshKey((key) => key + 1)
               void loadPreferences()
             }}
-          />
-        )
-      case 'manage-home':
-        return (
-          <ManageHome
-            onSettingsChanged={(next) => {
-              setAppSettings(next)
-              setRefreshKey((key) => key + 1)
-              void loadPreferences()
-            }}
-            onDataChanged={() => setRefreshKey((key) => key + 1)}
           />
         )
       case 'item':
@@ -884,7 +887,8 @@ export default function App(): React.JSX.Element {
             onBrowse={openBrowse}
             onFavourites={openFavourites}
             onSearch={openSearch}
-            onSettings={openSettings}
+            onSettings={() => openSettings()}
+            onAccount={() => openSettings('account')}
             onLibrary={openLibrary}
             onSignOut={requestSignOut}
             userName={session.user?.name ?? null}
@@ -892,9 +896,7 @@ export default function App(): React.JSX.Element {
             version={version}
             refreshingContent={refreshingContent}
             onRefreshContent={refreshContent}
-            checking={update?.name === 'checking'}
-            availableVersion={knownUpdate?.latest ?? null}
-            onCheckForUpdates={requestUpdateCheck}
+            updateAvailable={Boolean(knownUpdate?.available)}
           />
         ) : null}
         {stack.map((entry, index) => (

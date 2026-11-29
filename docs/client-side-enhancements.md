@@ -105,7 +105,7 @@ Rules:
 
 ### Sorting
 
-Manage Home → **Your shows order** stores a precedence list. The sorter compares
+Settings → Home & menus → **Your shows** stores a precedence list. The sorter compares
 two entries with the first active rule; if that rule ties, it moves to the next.
 The rules are:
 
@@ -221,8 +221,9 @@ A local, explicit "I am not watching this anymore" for a series or movie.
 - Series detail: **Stop watching** / **Add to Your shows**.
 - Movie detail: **Abandon watching** / **Add to Continue watching**. The movie
   action is shown only when it has a resume point or is already stopped.
-- Manage Home → **Stopped watching** lists both kinds with a Series/Movie pill
-  and a Restore button. Focus moves to the next restore button after a restore.
+- Settings → Home & menus → **Stopped** lists both kinds with a Series/Movie
+  pill and a Restore button. Focus moves to the next restore button after a
+  restore.
 
 ### Upstream proposal
 

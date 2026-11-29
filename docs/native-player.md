@@ -93,7 +93,7 @@ mpv
 
 ## Enable it
 
-1. Settings → **Playback engine**.
+1. Settings → Playback → **Engine**.
 2. Choose **Native (mpv)**. The status line shows the detected version, path
    and whether the process is prewarmed, for example
    `mpv 0.38.0 · /usr/bin/mpv · prewarmed`.

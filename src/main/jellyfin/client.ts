@@ -158,7 +158,12 @@ export class JellyfinClient {
         token: session.token
       })
       if (me.Id && me.Name) {
-        const next: StoredSession = { ...session, userId: me.Id, userName: me.Name }
+        const next: StoredSession = {
+          ...session,
+          userId: me.Id,
+          userName: me.Name,
+          isAdministrator: me.Policy?.IsAdministrator === true
+        }
         this.options.session.save(next)
         return this.options.session.info(next)
       }
@@ -190,6 +195,7 @@ export class JellyfinClient {
       serverVersion: server.version,
       userId: result.User.Id,
       userName: result.User.Name ?? username.trim(),
+      isAdministrator: result.User.Policy?.IsAdministrator === true,
       token: result.AccessToken,
       deviceId
     }
@@ -231,6 +237,7 @@ export class JellyfinClient {
       serverVersion: server.version,
       userId: result.User.Id,
       userName: result.User.Name ?? 'Jellyfin user',
+      isAdministrator: result.User.Policy?.IsAdministrator === true,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
     }

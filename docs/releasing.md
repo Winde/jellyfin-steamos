@@ -178,8 +178,8 @@ repository, and no CI job that publishes anywhere else.
 executable, add it to Steam, then launch it from Game Mode. The AppImage lives
 in `/home`, so it survives system updates.
 
-After the first install, **Check for updates** at the foot of the app's left rail
-keeps it current: it asks GitHub for the latest stable release
+After the first install, **Settings → About → Check for updates** keeps it
+current: it asks GitHub for the latest stable release
 (`releases/latest`, so pre-releases are never offered), downloads the
 `Jellyfin-TV-<version>-x86_64.AppImage` asset beside the running file, verifies
 it against that release's `SHA256SUMS.txt`, atomically replaces the AppImage and

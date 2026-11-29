@@ -73,9 +73,9 @@ experimental and Linux-only.
 1. Nothing to install: the AppImage carries its own pinned mpv build. A
    development or stripped build without it can still use a Flatpak mpv
    (`flatpak install flathub io.mpv.Mpv`) or `JELLYFIN_MPV_PATH`.
-2. Open **Settings → Playback engine** and choose **Native (mpv)**. The status
-   line should show the mpv version; if the button is disabled, no mpv was
-   found.
+2. Open **Settings → Playback → Engine** and choose **Native (mpv)**. The
+   status line should show the mpv version; if the button is disabled, no mpv
+   was found.
 3. Keep the shortcut's **Gamepad** template. The bundled build includes SDL2
    gamepad support; on an external build without it, map the pad to keyboard
    keys in Steam Input. Keyboard and pad bindings are in
@@ -87,8 +87,8 @@ return to the old engine at any time.
 
 ## Updates
 
-Jellyfin TV updates itself: **Check for updates** at the foot of the left rail
-compares this build with the latest stable release, downloads the new AppImage
+Jellyfin TV updates itself: **Settings → About → Check for updates** compares
+this build with the latest stable release, downloads the new AppImage
 beside the running one, verifies it against the release's `SHA256SUMS.txt`,
 swaps it in and closes. Open Jellyfin TV again from Steam to use the new
 version. It is a manual check; nothing installs silently.
