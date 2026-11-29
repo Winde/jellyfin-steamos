@@ -162,6 +162,8 @@ export class NativePlayer {
   private startPending = false
   private progressStarted = false
   private progressTimer: NodeJS.Timeout | null = null
+  /** A held scrub seeks many times a second; report progress now and then. */
+  private lastSeekReport = 0
   private uiReadyWaiters = new Set<() => void>()
 
   constructor(options: NativePlayerOptions) {
@@ -639,7 +641,10 @@ export class NativePlayer {
           ?.command(['get_property', 'time-pos'], 1000)
           .then((value) => {
             if (typeof value === 'number') this.positionMs = Math.max(0, value * 1000)
-            this.reportNow()
+            if (this.now() - this.lastSeekReport >= 1000) {
+              this.lastSeekReport = this.now()
+              this.reportNow()
+            }
           })
           .catch(() => {})
         break

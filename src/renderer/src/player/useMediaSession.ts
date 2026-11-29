@@ -47,6 +47,7 @@ export function useMediaSession({
   const currentRef = useRef(0)
   const startedRef = useRef(false)
   const lastReportRef = useRef(0)
+  const lastSeekReportRef = useRef(0)
   const stopSentRef = useRef(false)
   const lastItemRef = useRef<string | null>(null)
   const optionsRef = useRef(options)
@@ -171,7 +172,13 @@ export function useMediaSession({
       setError('This video could not be played.')
     }
     const onVolume = (): void => {
-      if (!cancelled) report(video.paused, video.currentTime)
+      if (cancelled) return
+      // A held scrub seeks many times a second. The queue only needs a
+      // position now and then, and the stop report carries the final one.
+      const now = performance.now()
+      if (now - lastSeekReportRef.current < 1000) return
+      lastSeekReportRef.current = now
+      report(video.paused, video.currentTime)
     }
     video.addEventListener('loadedmetadata', onLoaded)
     video.addEventListener('timeupdate', onTime)

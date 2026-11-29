@@ -14,6 +14,13 @@ import type { Action } from '../input/useInput'
 import { ErrorNote, Spinner } from '../components/ui'
 import { formatTime } from '../lib/format'
 import { useMediaSession, type SessionOptions } from './useMediaSession'
+import {
+  HOLD_TICK,
+  SEEK_JUMP,
+  pressSeek,
+  tickSeek,
+  type SeekBurst
+} from './seek'
 
 export interface PlayerHandle {
   handle(action: Action): boolean
@@ -32,9 +39,8 @@ interface PlayerProps {
 }
 
 const CONTROLS_TIMEOUT = 4000
-const SEEK_STEP = 10
-const SEEK_JUMP = 60
 const UPNEXT_WINDOW = 15
+const HINT_TIMEOUT = 800
 const QUALITIES = [
   { bitrate: null, label: 'Auto' },
   ...BITRATE_OPTIONS.map((option) => ({ bitrate: option.value, label: option.label }))
@@ -120,6 +126,11 @@ export function Player({
       maxBitrate: null,
       forceTranscode: false
     })
+    window.clearInterval(holdTimer.current)
+    holdTimer.current = undefined
+    holdRef.current = null
+    resumeAfterHold.current = false
+    setSeekHint(null)
   }, [itemId])
 
   const barOrder: BarId[] = ['exit', 'play', 'subtitles', 'audio', 'quality', 'speed']
@@ -131,9 +142,119 @@ export function Player({
       ? session.data.next
       : null
 
+  // A press seeks one fine step; holding it scrubs faster and faster. The loop
+  // runs here rather than in the input layer because a seek is not a focus
+  // move: it keeps moving while the key is down and stops when it goes quiet.
+  const [seekHint, setSeekHint] = useState<{ dir: -1 | 1; delta: number; target: number } | null>(
+    null
+  )
+  const holdRef = useRef<SeekBurst | null>(null)
+  const holdTimer = useRef<number | undefined>(undefined)
+  const hintTimer = useRef<number | undefined>(undefined)
+  const resumeAfterHold = useRef(false)
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const liveRef = useRef({ current, duration, playing: session.playing, scrub: scrubFocus, scrubAt })
+  liveRef.current = { current, duration, playing: session.playing, scrub: scrubFocus, scrubAt }
+
+  const seekPosition = (): number => {
+    const live = liveRef.current
+    if (live.scrub) return live.scrubAt
+    const video = sessionRef.current.videoRef.current
+    return video ? video.currentTime : live.current
+  }
+
+  const moveSeek = (target: number): void => {
+    const live = liveRef.current
+    if (live.scrub) {
+      live.scrubAt = target
+      setScrubAt(target)
+    } else {
+      sessionRef.current.seekTo(target)
+    }
+  }
+
+  const showSeek = (burst: SeekBurst): void => {
+    window.clearTimeout(hintTimer.current)
+    setSeekHint({ dir: burst.dir, delta: burst.target - burst.base, target: burst.target })
+    poke()
+  }
+
+  /**
+   * Ends the burst. `resume` puts playback back only when this hold is what
+   * paused it, so a deliberate pause during the hold is never undone.
+   */
+  const endSeek = (resume = true): void => {
+    const burst = holdRef.current
+    if (!burst) return
+    holdRef.current = null
+    window.clearInterval(holdTimer.current)
+    holdTimer.current = undefined
+    // Land exactly where the marker was, even if the last seek was dropped.
+    if (burst.holding) moveSeek(burst.target)
+    if (resume && resumeAfterHold.current) sessionRef.current.togglePlay()
+    resumeAfterHold.current = false
+    window.clearTimeout(hintTimer.current)
+    hintTimer.current = window.setTimeout(() => setSeekHint(null), HINT_TIMEOUT)
+  }
+
+  const seekTick = (): void => {
+    const burst = holdRef.current
+    if (!burst) return
+    const next = tickSeek(burst, performance.now(), liveRef.current.duration)
+    if (!next) {
+      endSeek()
+      return
+    }
+    // Before the hold starts the tick only proves the loop is alive.
+    if (!next.burst.holding) return
+    holdRef.current = next.burst
+    moveSeek(next.burst.target)
+    showSeek(next.burst)
+  }
+
+  const seekPress = (dir: -1 | 1): void => {
+    const previous = holdRef.current
+    const next = pressSeek({
+      dir,
+      now: performance.now(),
+      position: previous ? previous.target : seekPosition(),
+      duration: liveRef.current.duration,
+      previous
+    })
+    holdRef.current = next.burst
+    moveSeek(next.burst.target)
+    showSeek(next.burst)
+    // A held scrub pauses the picture so the frames track the target instead
+    // of racing ahead of it; release resumes. In scrub mode it is paused anyway.
+    if (
+      next.holding &&
+      !liveRef.current.scrub &&
+      liveRef.current.playing &&
+      !resumeAfterHold.current
+    ) {
+      resumeAfterHold.current = true
+      sessionRef.current.togglePlay()
+    }
+    if (holdTimer.current === undefined) {
+      holdTimer.current = window.setInterval(seekTick, HOLD_TICK)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      window.clearInterval(holdTimer.current)
+      window.clearTimeout(hintTimer.current)
+    }
+  }, [])
+
   const startScrub = (): void => {
     if (!session.playing) {
-      setScrubAt(current)
+      endSeek(false)
+      const at = seekPosition()
+      liveRef.current.scrub = true
+      liveRef.current.scrubAt = at
+      setScrubAt(at)
       setScrubFocus(true)
       setFocusBar(false)
       poke()
@@ -141,13 +262,17 @@ export function Player({
   }
 
   const commitScrub = (): void => {
-    session.seekTo(scrubAt)
+    endSeek(false)
+    liveRef.current.scrub = false
+    session.seekTo(liveRef.current.scrubAt)
     setScrubFocus(false)
     setFocusBar(true)
     poke()
   }
 
   const openPanel = (target: Panel): void => {
+    endSeek()
+    liveRef.current.scrub = false
     setPanel(target)
     setOptionFocus(0)
     setFocusBar(true)
@@ -269,8 +394,10 @@ export function Player({
 
   const handle = (action: Action): boolean => {
     if (action === 'back') {
+      endSeek()
       if (panel) closePanel()
       else if (scrubFocus) {
+        liveRef.current.scrub = false
         setScrubFocus(false)
         setFocusBar(true)
         poke()
@@ -313,8 +440,10 @@ export function Player({
 
     switch (action) {
       case 'accept':
+        endSeek(false)
         if (scrubFocus) {
-          if (Math.abs(scrubAt - current) < 1) {
+          if (Math.abs(liveRef.current.scrubAt - current) < 1) {
+            liveRef.current.scrub = false
             void session.videoRef.current?.play().catch(() => {})
             setScrubFocus(false)
           } else commitScrub()
@@ -329,20 +458,15 @@ export function Player({
         return true
       case 'left':
       case 'right':
-        if (scrubFocus) {
-          setScrubAt((value) => Math.max(0, Math.min(duration, value + (action === 'left' ? -SEEK_STEP : SEEK_STEP))))
-          poke()
-        } else if (focusBar) {
-          moveBar(action === 'left' ? -1 : 1)
-        } else {
-          session.seekBy(action === 'left' ? -SEEK_STEP : SEEK_STEP)
-          poke()
-        }
+        if (focusBar && !scrubFocus) moveBar(action === 'left' ? -1 : 1)
+        else seekPress(action === 'left' ? -1 : 1)
         return true
       case 'up':
       case 'down':
+        endSeek()
         if (scrubFocus) {
           if (action === 'down') {
+            liveRef.current.scrub = false
             setScrubFocus(false)
             setFocusBar(true)
           }
@@ -355,25 +479,33 @@ export function Player({
         return true
       case 'seekBack':
       case 'prevSection':
+        endSeek()
         session.seekBy(-SEEK_JUMP)
         poke()
         return true
       case 'seekForward':
       case 'nextSection':
+        endSeek()
         session.seekBy(SEEK_JUMP)
         poke()
         return true
       case 'playPause':
+        endSeek(false)
         session.togglePlay()
         poke()
         return true
       case 'menu':
+        endSeek()
+        liveRef.current.scrub = false
         setScrubFocus(false)
         setFocusBar(true)
         poke()
         return true
       case 'search':
         openPanel('subtitles')
+        return true
+      case 'seekRelease':
+        endSeek()
         return true
       default:
         return false
@@ -383,7 +515,11 @@ export function Player({
   useImperativeHandle(ref, () => ({ handle }))
 
   const percent = duration ? Math.min(100, (current / duration) * 100) : 0
-  const scrubPercent = duration ? Math.min(100, Math.max(0, (scrubAt / duration) * 100)) : 0
+  const previewAt = seekHint ? seekHint.target : scrubFocus ? scrubAt : null
+  const scrubPercent =
+    previewAt != null && duration
+      ? Math.min(100, Math.max(0, (previewAt / duration) * 100))
+      : 0
   const focused = (id: BarId): string => (focusBar && barFocus === id ? ' is-focused' : '')
   const captionsOn = activeSubtitle != null
   const qualityLabel =
@@ -459,23 +595,37 @@ export function Player({
           ) : null}
 
           <div className={`player__progress${scrubFocus ? ' is-scrubbing' : ''}`}>
-            <div className="player__bar" aria-hidden>
-              <div className="player__bar-fill" style={{ width: `${percent}%` }} />
-              {scrubFocus ? (
-                <div
-                  className="player__bar-scrub"
-                  style={{
-                    left: `${Math.min(percent, scrubPercent)}%`,
-                    width: `${Math.abs(scrubPercent - percent)}%`
-                  }}
-                />
+            <div className="player__track">
+              {seekHint ? (
+                <div className="player__seek-chip" aria-hidden>
+                  <NavArrowLeft
+                    width={18}
+                    height={18}
+                    strokeWidth={2.4}
+                    aria-hidden
+                    className={seekHint.dir > 0 ? 'is-forward' : ''}
+                  />
+                  {formatTime(Math.abs(seekHint.delta))}
+                </div>
+              ) : null}
+              <div className="player__bar" aria-hidden>
+                <div className="player__bar-fill" style={{ width: `${percent}%` }} />
+                {previewAt != null ? (
+                  <div
+                    className="player__bar-scrub"
+                    style={{
+                      left: `${Math.min(percent, scrubPercent)}%`,
+                      width: `${Math.abs(scrubPercent - percent)}%`
+                    }}
+                  />
+                ) : null}
+              </div>
+              {previewAt != null ? (
+                <span className="player__bar-thumb" style={{ left: `${scrubPercent}%` }} aria-hidden />
               ) : null}
             </div>
-            {scrubFocus ? (
-              <span className="player__bar-thumb" style={{ left: `${scrubPercent}%` }} aria-hidden />
-            ) : null}
-            <span className={`player__time${scrubFocus ? ' is-target' : ''}`}>
-              {formatTime(scrubFocus ? scrubAt : current)}
+            <span className={`player__time${previewAt != null ? ' is-target' : ''}`}>
+              {formatTime(previewAt ?? current)}
             </span>
             <span className="player__time player__time--total">{formatTime(duration)}</span>
           </div>

@@ -125,7 +125,8 @@ only these bindings apply.
 | Move focus in the bar | ← / → (bar focused) | D-pad ← / → |
 | Activate focused control | Enter | A |
 | Play / pause | Space, Enter (bar not focused) | A (bar not focused) |
-| Seek −10 s / +10 s | ← / → (bar not focused) | D-pad ← / → (bar not focused) |
+| Seek −10 s / +10 s; hold to scrub | ← / → (bar not focused) | D-pad ← / → (bar not focused) |
+| Paused scrubber | ↑ while paused, ← / → move, A jumps | D-pad ↑ while paused |
 | Seek −60 s / +60 s | `,` `[` / `.` `]` | LB / RB, LT / RT |
 | Volume −/+ | `-` / `=` | TV volume |
 | Subtitles menu shortcut | `s` | — |
@@ -137,6 +138,15 @@ Menus list mpv's `track-list`, including an **Off** entry for subtitles.
 Subtitles are selected by mpv track id, mapped from Jellyfin's FFmpeg stream
 index (see below). Quality is not offered natively because the engine always
 DirectPlays; speed is handled by mpv.
+
+Left/right is a two-speed seek, matching the Web player. A tap steps ±10 s;
+holding keeps moving and accelerates through 1, 3, 10 and 30 minutes of media
+per second, with a pill above the bar showing the step and the target time in
+place of the current one. The picture pauses while a held seek runs and
+resumes on release. This needs key-up events, which the Lua gets from mpv's
+complex bindings (0.36+); an older build falls back to a fixed ±10 s per press.
+Up while paused enters the same scrubber as the Web player: left/right move
+the marker, A jumps there (or plays if it is already there), Down leaves it.
 
 Steam Input can present the pad as a standard gamepad with the **Gamepad** or
 **Gamepad with Joystick Trackpad** template. The bundled build includes SDL2

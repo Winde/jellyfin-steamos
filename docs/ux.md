@@ -378,7 +378,12 @@ Search
 - The progress bar is always visible when the chrome is up. While paused, Up
   enters scrub mode: a second marker appears, left/right move it, A jumps, A
   again plays. Down leaves the scrubber.
-- Left/right seek ±10 s when the bar is unfocused; LT/RT ±60 s.
+- Left/right is a two-speed seek when the bar is unfocused. A tap steps ±10 s.
+  Holding keeps moving and accelerates through 1, 3, 10 and 30 minutes per
+  second, with a pill showing the step and the target time in place of the
+  current time. A held seek pauses the picture and resumes on release. The
+  paused scrubber moves with the same ramp, so a long film is a few seconds
+  away rather than hundreds of presses. LT/RT stay ±60 s.
 - Up/down toggle the bar; left/right move between controls when focused.
 - Controls, left to right: Back, Play/Pause, Subtitles, Audio, Quality, Speed.
   A single audio track or a fixed quality does not open a menu; it still shows
@@ -556,7 +561,7 @@ Ported from Beacon; these are the invariants every screen must keep.
 | Menu / player controls | `m` | Y / Start |
 | Search | `/` | rail |
 | Previous / next month (calendar) | PageUp / PageDown, `[` / `]` | LB / RB |
-| Seek −10 s / +10 s | player only: ← / → | player: ← / → |
+| Seek −10 s / +10 s; hold to scrub | player only: ← / → | player: ← / → |
 | Seek −60 s / +60 s | — | LT / RT |
 | Chapter skip (player) | — | LB / RB |
 | Play/pause | MediaPlayPause | A in player |

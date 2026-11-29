@@ -178,7 +178,7 @@ prewarm, security and current limits.
 | Menu / player controls | `m` | Y / Start |
 | Search | `/` | rail |
 | Previous / next month (calendar) | PageUp / PageDown, `[` / `]` | LB / RB |
-| Seek ±10 s | player ← / → | player ← / → |
+| Seek ±10 s; hold to scrub fast | player ← / → | player ← / → |
 | Seek ±60 s | — | LT / RT |
 | Chapter skip (player) | — | LB / RB |
 | Play/pause | MediaPlayPause | A in player |

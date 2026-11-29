@@ -13,6 +13,11 @@ export type Action =
   | 'nextSection'
   | 'seekBack'
   | 'seekForward'
+  /**
+   * The d-pad or stick was let go. Screens ignore it; the player uses it to
+   * stop a held scrub at the moment of release instead of waiting for silence.
+   */
+  | 'seekRelease'
 
 const REPEAT_DELAY = 380
 const REPEAT_RATE = 110
@@ -119,6 +124,13 @@ export function useInput(handler: (action: Action) => void): void {
       heldKey = null
     }
 
+    /** Ends a held direction, so a held scrub stops exactly on release. */
+    const release = (): void => {
+      if (!heldKey) return
+      stopRepeat()
+      handlerRef.current('seekRelease')
+    }
+
     const onKeyDown = (event: KeyboardEvent): void => {
       if (isTyping(event.target) && event.key !== 'Escape' && event.key !== 'Esc') return
       const action = KEY_ACTIONS[event.key]
@@ -135,7 +147,7 @@ export function useInput(handler: (action: Action) => void): void {
     }
 
     const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key === heldKey) stopRepeat()
+      if (event.key === heldKey) release()
     }
 
     let focused = document.hasFocus()
@@ -144,6 +156,7 @@ export function useInput(handler: (action: Action) => void): void {
     }
     const onBlur = (): void => {
       focused = false
+      release()
       stopRepeat()
     }
     window.addEventListener('focus', onFocus)
@@ -178,6 +191,7 @@ export function useInput(handler: (action: Action) => void): void {
             handlerRef.current(direction)
           }
         } else {
+          if (lastDirection) handlerRef.current('seekRelease')
           lastDirection = null
         }
         for (let index = 0; index < pad.buttons.length; index++) {

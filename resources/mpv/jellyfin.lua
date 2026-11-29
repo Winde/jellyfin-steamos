@@ -8,6 +8,10 @@
 local HIDE_DELAY = 4
 local LOAD_TIMEOUT = 20
 local VOLUME_FLASH = 1.7
+local HOLD_DELAY = 0.35
+local HOLD_TICK = 0.09
+local SEEK_STEP = 10
+local SEEK_JUMP = 60
 
 -- All sizes below are in 1080p units and multiplied by the window height.
 local SIDE = 54
@@ -58,10 +62,13 @@ local focus_bar = false
 local focus_index = 2
 local speed = 1
 local menu = nil -- { kind = "subs"|"audio"|"speed", entries = {...}, index = n }
+local scrub = nil -- { at = seconds } while the timeline marker is being moved
+local seek_hold = nil -- { dir, started, holding, since, anchor, base, target, resume }
+local seek_flash = nil -- { dir, delta, target, expires }
 local last_osd = nil
 local last_mouse_x, last_mouse_y = nil, nil
 local hide_timer, load_timer
-local render, show_controls, schedule_hide, cancel_hide
+local render, show_controls, schedule_hide, cancel_hide, seek_timer
 
 local FOCUS_ORDER = { "back", "play", "subs", "audio", "speed" }
 local SPEEDS = { 0.75, 1, 1.25, 1.5, 2 }
@@ -148,6 +155,33 @@ local function fmt_time(t)
     local sec = s % 60
     if h > 0 then return string.format("%d:%02d:%02d", h, m, sec) end
     return string.format("%d:%02d", m, sec)
+end
+
+-- Held seeks speed up in gears, in seconds of media per second of holding.
+-- Keep in step with src/renderer/src/player/seek.ts.
+local SCRUB_GEARS = {
+    { at = 0, speed = 60 },
+    { at = 0.9, speed = 180 },
+    { at = 1.9, speed = 600 },
+    { at = 3.2, speed = 1800 },
+}
+
+local function scrub_distance(elapsed)
+    if elapsed <= 0 then return 0 end
+    local total = 0
+    for i = 1, #SCRUB_GEARS do
+        local gear = SCRUB_GEARS[i]
+        if elapsed <= gear.at then break end
+        local next_at = SCRUB_GEARS[i + 1] and SCRUB_GEARS[i + 1].at or elapsed
+        total = total + (math.min(elapsed, next_at) - gear.at) * gear.speed
+    end
+    return total
+end
+
+local function clamp_time(value)
+    local d = duration
+    if not d or d <= 0 then return math.max(0, value) end
+    return math.max(0, math.min(d, value))
 end
 
 local function speed_label()
@@ -466,15 +500,59 @@ local function draw_progress(out)
     if duration and duration > 0 and time_pos then
         pct = math.max(0, math.min(1, time_pos / duration))
     end
+    -- The marker being dragged: the scrub target, or where a held seek is
+    -- heading. The fill stays on the real position, as in the Web player.
+    local target = nil
+    if scrub then
+        target = scrub.at
+    elseif seek_flash and now() < seek_flash.expires then
+        target = seek_flash.target
+    end
+    local target_pct = nil
+    if target and duration and duration > 0 then
+        target_pct = math.max(0, math.min(1, target / duration))
+    end
+
     roundrect(out, bar_x, bar_y, bar_w, L.bar_h, L.bar_h / 2, C.white, a(0.22))
     local fill = math.floor(bar_w * pct + 0.5)
     if fill > 0 then
         roundrect(out, bar_x, bar_y, math.max(L.bar_h, fill), L.bar_h, L.bar_h / 2, C.accent, 0)
     end
-    text(out, fmt_time(time_pos or 0), bar_x + bar_w + gap, L.bar_cy + 0.5,
-        4, L.time_size, C.title)
+    if target_pct then
+        local from = math.min(pct, target_pct)
+        local to = math.max(pct, target_pct)
+        local width = bar_w * (to - from)
+        if width > 0 then
+            roundrect(out, bar_x + bar_w * from, bar_y, width, L.bar_h, L.bar_h / 2, C.white, a(0.7))
+        end
+        cap(out, bar_x + bar_w * target_pct, L.bar_cy, 13 * L.s, C.white)
+    end
+
+    text(out, fmt_time(target or time_pos or 0), bar_x + bar_w + gap, L.bar_cy + 0.5,
+        4, L.time_size, target and C.accent or C.title)
     text(out, fmt_time(duration), L.w - L.side, L.bar_cy + 0.5,
         6, L.time_size, C.muted)
+end
+
+-- The "+1:30" pill above the bar while a seek is under way.
+local function draw_seek_chip(out)
+    if not seek_flash or now() >= seek_flash.expires then return end
+    local cw, ch = 158 * L.s, 46 * L.s
+    -- Centred on the bar, not on the window: the time labels sit to its right.
+    local bar_w = L.w - L.side * 2 - L.time_w * 2 - L.time_gap * 2
+    local cx = L.side + bar_w / 2
+    local cy = L.bar_cy - 54 * L.s
+    roundrect(out, cx - cw / 2, cy - ch / 2, cw, ch, ch / 2, C.panel, a(0.9))
+    roundrect_outline(out, cx - cw / 2, cy - ch / 2, cw, ch, ch / 2, C.accent, 1.6 * L.s)
+    local tw, th = 11 * L.s, 13 * L.s
+    local tx = cx - cw / 2 + 27 * L.s
+    if seek_flash.dir < 0 then
+        poly(out, { tx + tw / 2, cy - th / 2, tx - tw / 2, cy, tx + tw / 2, cy + th / 2 }, C.accent)
+    else
+        poly(out, { tx - tw / 2, cy - th / 2, tx + tw / 2, cy, tx - tw / 2, cy + th / 2 }, C.accent)
+    end
+    text(out, fmt_time(math.abs(seek_flash.delta)), cx + 14 * L.s, cy + 0.5,
+        5, 15.5 * L.s, C.white, true)
 end
 
 local function draw_base(out)
@@ -506,6 +584,7 @@ local function draw_base(out)
     end
 
     draw_progress(out)
+    draw_seek_chip(out)
     draw_controls(out)
 end
 
@@ -695,9 +774,17 @@ local function cancel_load()
     end
 end
 
+local function reset_seek()
+    scrub = nil
+    seek_hold = nil
+    seek_flash = nil
+    if seek_timer then seek_timer:kill() end
+end
+
 local function clear_idle()
     cancel_hide()
     cancel_load()
+    reset_seek()
     state = "idle"
     controls_visible = false
     focus_bar = false
@@ -715,6 +802,7 @@ end
 local function begin_loading()
     cancel_hide()
     cancel_load()
+    reset_seek()
     state = "loading"
     controls_visible = false
     focus_bar = false
@@ -736,6 +824,7 @@ end
 
 local function begin_playing()
     cancel_load()
+    reset_seek()
     state = "playing"
     paused = mp.get_property_bool("pause", false)
     time_pos = mp.get_property_number("time-pos", 0) or 0
@@ -775,6 +864,120 @@ local function do_seek(seconds)
     show_controls()
 end
 
+-- Held seek and the paused scrubber -------------------------------------------
+
+local function apply_target(target)
+    target = clamp_time(target)
+    if scrub then
+        scrub.at = target
+    else
+        pcall(mp.commandv, "seek", string.format("%.3f", target), "absolute")
+    end
+    return target
+end
+
+local function flash_seek(hold)
+    seek_flash = {
+        dir = hold.dir,
+        delta = hold.target - hold.base,
+        target = hold.target,
+        expires = now() + 2,
+    }
+    render()
+end
+
+local function seek_tick()
+    local hold = seek_hold
+    if not hold then return end
+    if hold.holding then
+        hold.target = apply_target(hold.anchor + hold.dir * scrub_distance(now() - hold.since))
+        flash_seek(hold)
+    elseif now() - hold.started >= HOLD_DELAY then
+        hold.holding = true
+        hold.since = now()
+        hold.anchor = clamp_time(hold.target)
+        -- Pause so the frames follow the target instead of playing past it.
+        if not paused and not scrub then
+            hold.resume = true
+            mp.set_property_bool("pause", true)
+        end
+        flash_seek(hold)
+    end
+end
+
+local function end_seek()
+    local hold = seek_hold
+    if not hold then return end
+    seek_hold = nil
+    if seek_timer then seek_timer:kill() end
+    -- Land exactly where the marker was, even if the last seek was dropped.
+    if hold.holding then apply_target(hold.target) end
+    if hold.holding and hold.resume then mp.set_property_bool("pause", false) end
+    if seek_flash then seek_flash.expires = now() + 0.7 end
+    render()
+end
+
+local function begin_seek(dir)
+    if state ~= "playing" then return end
+    local base = clamp_time(scrub and scrub.at or (mp.get_property_number("time-pos", time_pos) or time_pos))
+    local target = clamp_time(base + dir * SEEK_STEP)
+    if seek_hold then end_seek() end
+    seek_hold = {
+        dir = dir,
+        started = now(),
+        holding = false,
+        since = now(),
+        anchor = target,
+        base = base,
+        target = target,
+        resume = false,
+    }
+    apply_target(target)
+    flash_seek(seek_hold)
+    show_controls()
+    if seek_timer then
+        seek_timer:kill()
+        seek_timer:resume()
+    end
+end
+
+local function begin_scrub()
+    if state ~= "playing" or scrub then return end
+    scrub = { at = clamp_time(mp.get_property_number("time-pos", time_pos) or time_pos) }
+    controls_visible = true
+    focus_bar = false
+    set_sub_pos(SUB_POS_VISIBLE)
+    cancel_hide()
+    render()
+end
+
+local function exit_scrub(focus)
+    if not scrub then return end
+    scrub = nil
+    if focus then focus_bar = true end
+    render()
+end
+
+-- A commits the marker. Landed on the current position, A plays instead, as
+-- in the Web player ("A jumps, A again plays").
+local function commit_scrub()
+    if not scrub then return end
+    local at = clamp_time(scrub.at)
+    local cur = mp.get_property_number("time-pos", time_pos) or time_pos or 0
+    scrub = nil
+    if math.abs(at - cur) < 1 then
+        focus_bar = false
+        mp.set_property_bool("pause", false)
+        return
+    end
+    pcall(mp.commandv, "seek", string.format("%.3f", at), "absolute")
+    time_pos = at
+    focus_bar = true
+    render()
+end
+
+seek_timer = mp.add_periodic_timer(HOLD_TICK, seek_tick, true)
+
 local function adjust_volume(delta)
     if state ~= "playing" then return end
     pcall(mp.commandv, "add", "volume", tostring(delta))
@@ -785,6 +988,8 @@ end
 
 local function open_menu(kind)
     if state ~= "playing" then return end
+    if seek_hold then end_seek() end
+    scrub = nil
     local cur = kind == "subs" and (sid or "no") or (kind == "audio" and (aid or "no") or speed)
     menu = { kind = kind, entries = build_entries(kind), index = 1 }
     for i, e in ipairs(menu.entries) do
@@ -887,6 +1092,7 @@ end
 
 local function on_click()
     if state ~= "playing" then return end
+    if scrub then exit_scrub(false) end
     local was_visible = controls_visible
     local x, y = virtual_mouse()
     if menu and x and click_menu(x, y) then return end
@@ -936,12 +1142,14 @@ local function dispatch(action)
         return
     end
 
-    -- Same staging as the Web player: back closes a menu, then dismisses the
-    -- visible controls, and only then leaves playback.
+    -- Same staging as the Web player: back closes a menu, then leaves the
+    -- scrubber, then dismisses the visible controls, and only then stops.
     if action == "back" then
         if menu then
             menu = nil
             show_controls()
+        elseif scrub then
+            exit_scrub(true)
         elseif controls_visible then
             hide_controls()
         else
@@ -966,6 +1174,7 @@ local function dispatch(action)
     end
 
     if action == "controls" or action == "focus" then
+        if scrub then exit_scrub(false) end
         focus_bar = true
         controls_visible = not controls_visible or action == "focus"
         if controls_visible then
@@ -979,6 +1188,14 @@ local function dispatch(action)
     end
 
     if action == "up" or action == "down" then
+        if scrub then
+            if action == "down" then exit_scrub(true) end
+            return
+        end
+        if action == "up" and paused then
+            begin_scrub()
+            return
+        end
         if not controls_visible then
             controls_visible = true
             set_sub_pos(SUB_POS_VISIBLE)
@@ -992,12 +1209,13 @@ local function dispatch(action)
     end
 
     if action == "left" or action == "right" then
-        show_controls()
-        if focus_bar then
-            move_focus(action == "left" and -1 or 1)
+        local dir = action == "left" and -1 or 1
+        if focus_bar and not scrub then
+            show_controls()
+            move_focus(dir)
             render()
         else
-            do_seek(action == "left" and -10 or 10)
+            begin_seek(dir)
         end
         return
     end
@@ -1005,11 +1223,17 @@ local function dispatch(action)
     show_controls()
 
     if action == "accept" then
-        if focus_bar then activate_bar() else toggle_pause() end
+        if scrub then
+            commit_scrub()
+        elseif focus_bar then
+            activate_bar()
+        else
+            toggle_pause()
+        end
     elseif action == "seek_back" then
-        do_seek(-60)
+        do_seek(-SEEK_JUMP)
     elseif action == "seek_fwd" then
-        do_seek(60)
+        do_seek(SEEK_JUMP)
     elseif action == "vol_down" then
         adjust_volume(-2)
     elseif action == "vol_up" then
@@ -1162,7 +1386,6 @@ end
 
 local keymap = {
     { "SPACE", "accept" }, { "ENTER", "accept" }, { "KP_ENTER", "accept" },
-    { "LEFT", "left" }, { "RIGHT", "right" },
     { "UP", "up" }, { "DOWN", "down" },
     { "ESC", "back" }, { "BS", "back" },
     { "m", "focus" }, { "s", "subs" }, { "a", "audio" }, { "b", "back" },
@@ -1172,8 +1395,6 @@ local keymap = {
     { "MBTN_LEFT", "click" },
     { "GAMEPAD_ACTION_DOWN", "accept" },
     { "GAMEPAD_ACTION_RIGHT", "back" },
-    { "GAMEPAD_DPAD_LEFT", "left" },
-    { "GAMEPAD_DPAD_RIGHT", "right" },
     { "GAMEPAD_DPAD_UP", "up" },
     { "GAMEPAD_DPAD_DOWN", "down" },
     { "GAMEPAD_LEFT_SHOULDER", "seek_back" },
@@ -1185,6 +1406,36 @@ local keymap = {
 }
 
 for _, item in ipairs(keymap) do bind(item[1], item[2]) end
+
+-- Left/right needs key up to know when a held scrub ends, so it uses a
+-- complex binding. mpv 0.36+ has them; older builds fall back to a tap.
+local seek_bind_id = 0
+local function bind_seek(key, dir)
+    seek_bind_id = seek_bind_id + 1
+    local name = "jellyfin-seek-" .. seek_bind_id
+    local action = dir < 0 and "left" or "right"
+    local function tap()
+        dispatch(action)
+        if seek_hold then end_seek() end
+    end
+    local function handler(event)
+        if type(event) ~= "table" then
+            tap()
+            return
+        end
+        if event.event == "down" or event.event == "press" then dispatch(action) end
+        if event.event == "up" or event.event == "press" or event.canceled then
+            if seek_hold then end_seek() end
+        end
+    end
+    local ok = pcall(mp.add_forced_key_binding, key, name, handler, { complex = true })
+    if not ok then
+        pcall(mp.add_forced_key_binding, key, name, tap)
+    end
+end
+
+for _, key in ipairs({ "LEFT", "GAMEPAD_DPAD_LEFT" }) do bind_seek(key, -1) end
+for _, key in ipairs({ "RIGHT", "GAMEPAD_DPAD_RIGHT" }) do bind_seek(key, 1) end
 
 -- Startup ---------------------------------------------------------------------
 
