@@ -61,6 +61,7 @@ export interface BaseItem {
   SeasonName?: string
   IndexNumber?: number
   ParentIndexNumber?: number
+  PremiereDate?: string
   RunTimeTicks?: number
   ProductionYear?: number
   OfficialRating?: string
@@ -153,4 +154,16 @@ export interface MediaSegment {
   Type?: 'Intro' | 'Outro' | 'Commercial' | 'Preview' | 'Recap' | 'Unknown'
   StartTicks?: number
   EndTicks?: number
+}
+
+/** One result from `/Items/RemoteSearch/{Movie|Series}`. */
+export interface RemoteSearchResult {
+  Name?: string
+  ProviderIds?: Record<string, string>
+  ProductionYear?: number
+  PremiereDate?: string
+  /** Usually an absolute provider URL (TMDb, TVDB) the renderer can load. */
+  ImageUrl?: string
+  SearchProviderName?: string
+  Overview?: string
 }

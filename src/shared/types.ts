@@ -21,6 +21,10 @@ export interface Card {
   unplayedCount?: number | null
   rating?: string | null
   seriesId?: string | null
+  /** ISO air date from Jellyfin, when the server knows it. */
+  premiereDate?: string | null
+  /** False for a metadata-only placeholder for an episode with no file. */
+  available?: boolean
 }
 
 export interface Row {
@@ -69,6 +73,18 @@ export interface SeasonBlock {
 
 export type DetailKind = 'movie' | 'series' | 'season' | 'episode' | 'collection'
 
+/** What kind of item a stopped entry hides. */
+export type StoppedKind = 'series' | 'movie'
+
+/** A series or movie the viewer told this client to stop showing. */
+export interface StoppedItem {
+  id: string
+  kind: StoppedKind
+  title: string
+  /** Milliseconds since the epoch; newest first in the restore list. */
+  stoppedAt: number
+}
+
 export interface ItemDetail {
   id: string
   kind: DetailKind
@@ -79,16 +95,24 @@ export interface ItemDetail {
   minutes: number | null
   rating: string | null
   genres: string[]
+  /** External ids from the server; empty when the item never matched. */
+  providerIds: Record<string, string>
   image: string | null
   image2x: string | null
   favourite: boolean
   watched: boolean
+  /** True when the viewer stopped watching this series in this client. */
+  stoppedWatching: boolean
   /** milliseconds */
   resumeAt: number
   playItemId: string | null
   series: { id: string; title: string } | null
   seasonIndex: number | null
   episodeIndex: number | null
+  /** ISO air date from Jellyfin, when the server knows it. */
+  premiereDate: string | null
+  /** False for a metadata-only episode placeholder with no playable file. */
+  available: boolean
   seasons: SeasonBlock[]
   people: Card[]
   similar: Card[]
@@ -101,6 +125,34 @@ export interface SearchData {
   series: Card[]
   episodes: Card[]
   collections: Card[]
+}
+
+/** The kinds Jellyfin can identify against a metadata provider. */
+export type IdentifyKind = 'movie' | 'series'
+
+/** One candidate from Jellyfin's remote metadata search (Identify). */
+export interface RemoteMatch {
+  /** Stable key for lists; provider id when the provider gave one. */
+  key: string
+  name: string
+  year: number | null
+  /** The metadata provider that found it, e.g. `TheMovieDb`. */
+  provider: string | null
+  overview: string
+  /** Absolute provider artwork URL, when the provider has a cover. */
+  image: string | null
+  /** This candidate's provider ids, compared with the item's to mark the current match. */
+  providerIds: Record<string, string>
+  /** Jellyfin's untouched result, posted back to apply the match. */
+  payload: unknown
+}
+
+/** What the identify dialog needs to know about the item being fixed. */
+export interface IdentifyTarget {
+  id: string
+  title: string
+  kind: IdentifyKind
+  providerIds: Record<string, string>
 }
 
 export interface ServerInfo {
@@ -318,6 +370,15 @@ export interface SubtitleLanguagePreference {
   show: boolean
 }
 
+/** One ordering rule for the Your shows shelf. */
+export type WatchingSortRule = 'pending' | 'lastPlayed' | 'inProgress' | 'airDate' | 'title'
+
+/** A rule and whether it participates; array order is precedence. */
+export interface WatchingSortRuleSetting {
+  rule: WatchingSortRule
+  enabled: boolean
+}
+
 export interface Settings {
   maxBitrate: number
   autoplayNext: boolean
@@ -333,6 +394,8 @@ export interface Settings {
   hideWatchedRows: string[]
   /** Per-row card shape overrides; missing rows use the default shape. */
   homeRowShapes: Record<string, HomeRowShape>
+  /** Precedence-ordered rules for the Your shows shelf. */
+  watchingSort: WatchingSortRuleSetting[]
   /** Library ids shown in the rail, or null for every supported library. */
   railLibraries: string[] | null
   /** Auto follows the display; force advertises HDR when detection is wrong. */
@@ -365,6 +428,16 @@ export interface JellyfinApi {
     cachedItem(id: string): Promise<ItemDetail | null>
     search(query: string): Promise<SearchData>
   }
+  identify: {
+    /**
+     * Search the server's metadata providers for the right title, for an item
+     * whose match is wrong or missing. No year is sent: a year read from the
+     * file name is a common reason the scan matched nothing.
+     */
+    search(kind: IdentifyKind, query: string): Promise<RemoteMatch[]>
+    /** Apply one result, replacing the item's match, metadata and images (administrator only). */
+    apply(itemId: string, match: RemoteMatch): Promise<void>
+  }
   library: {
     /** Ask Jellyfin to scan all libraries (administrator only). */
     scan(): Promise<LibraryScanResult>
@@ -378,6 +451,14 @@ export interface JellyfinApi {
   }
   watch: {
     mark(itemId: string, watched: boolean): Promise<boolean>
+  }
+  watching: {
+    /** Stop showing a series on the series shelf or a movie in Continue watching. */
+    stop(id: string, kind: StoppedKind, title: string): Promise<boolean>
+    /** Bring a stopped series or movie back. */
+    resume(id: string): Promise<boolean>
+    /** Series and movies stopped on this account, newest first. */
+    stopped(): Promise<StoppedItem[]>
   }
   playback: {
     open(itemId: string, options?: PlaybackOptions): Promise<PlaybackData | null>

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import type { Settings } from '@shared/types'
 import {
   DEFAULT_HOME_ORDER,
+  defaultWatchingSort,
   normalizeHomeRowShapes,
   normalizeHdrMode,
   normalizeHiddenRows,
@@ -11,7 +12,8 @@ import {
   normalizeHomeOrder,
   normalizeLanguagePreferences,
   normalizePlayerEngine,
-  normalizeSubtitlePreferences
+  normalizeSubtitlePreferences,
+  normalizeWatchingSort
 } from '@shared/settings'
 
 type StoredSettings = Partial<Settings> & {
@@ -29,6 +31,7 @@ const DEFAULTS: Settings = {
   hiddenHomeRows: [],
   hideWatchedRows: [],
   homeRowShapes: {},
+  watchingSort: defaultWatchingSort(),
   railLibraries: null,
   hdrMode: 'auto',
   playerEngine: 'web'
@@ -66,6 +69,7 @@ export class SettingsStore {
         hiddenHomeRows: normalizeHiddenRows(raw.hiddenHomeRows),
         hideWatchedRows: normalizeHideWatchedRows(raw.hideWatchedRows),
         homeRowShapes: normalizeHomeRowShapes(raw.homeRowShapes),
+        watchingSort: normalizeWatchingSort(raw.watchingSort),
         railLibraries: Array.isArray(raw.railLibraries)
           ? raw.railLibraries.filter((id): id is string => typeof id === 'string')
           : raw.railLibraries === null
@@ -86,6 +90,7 @@ export class SettingsStore {
     merged.hiddenHomeRows = normalizeHiddenRows(merged.hiddenHomeRows)
     merged.hideWatchedRows = normalizeHideWatchedRows(merged.hideWatchedRows)
     merged.homeRowShapes = normalizeHomeRowShapes(merged.homeRowShapes)
+    merged.watchingSort = normalizeWatchingSort(merged.watchingSort)
     merged.hdrMode = normalizeHdrMode(merged.hdrMode)
     merged.playerEngine = normalizePlayerEngine(merged.playerEngine)
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)

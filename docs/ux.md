@@ -101,8 +101,14 @@ Home
 │ Continue watching                                            │
 │ [tile] [tile] [tile] [tile] [tile] ...                       │
 │                                                              │
+│ Your shows                                                   │
+│ [poster] [poster] [poster] ...                               │
+│                                                              │
 │ Next up                                                      │
 │ [tile] [tile] [tile] ...                                     │
+│                                                              │
+│ Upcoming episodes                                            │
+│ [landscape] [landscape] ...                                  │
 │                                                              │
 │ My media                                                     │
 │ [Movies] [Series] [Collections]                              │
@@ -124,11 +130,20 @@ Home
   artwork and a resume label under the title.
 - Next up uses landscape episode tiles: series name as the subtitle, `S1E4` and
   runtime as the second line.
+- Your shows uses series posters: one card per started series with an episode
+  after the furthest one watched. The subtitle says `Next`, `Continue`,
+  `Upcoming` or `Missing`, so a caught-up show with an announced or missing
+  episode stays on the shelf. Ordering follows the Manage Home rules; the default
+  is an episode ready now first, then the most recently watched show. The rules,
+  local stop list and upstream proposal are in
+  [client-side-enhancements.md](client-side-enhancements.md).
+- Upcoming episodes uses the same landscape episode tile for unaired virtual
+  episodes, soonest first.
 - Recently added episodes uses the same landscape episode tile, sorted by the
   library's DateCreated.
 - My media uses wide cards with the library name and item count.
 - Poster and landscape are per-shelf choices in Manage Home. Defaults: episode
-  shelves landscape, movie and Favourites shelves poster.
+  shelves landscape, movie, Your shows and Favourites shelves poster.
 - A poster-shaped episode uses its series poster, so a portrait frame never
   holds a cropped still. A landscape movie uses its backdrop when Jellyfin has
   one, otherwise it falls back to the poster.
@@ -209,6 +224,8 @@ Sort   [Newest] [Oldest] [A-Z] [Z-A]               ← sort row
 - See More expands the overview in place; it does not open a dialog.
 - **Refresh metadata** asks Jellyfin to refresh this movie and replace its
   images. It is administrator-only and separate from a library scan.
+- **Fix match** opens the identify dialog when the metadata is missing or came
+  from the wrong title. It is administrator-only, like Refresh metadata.
 
 ### 6.2 Series
 
@@ -233,6 +250,8 @@ Overview ... See More
   episodes are dimmed with a check; the resume episode shows a progress bar.
 - **Refresh metadata** on a series refreshes the series and, recursively, its
   seasons and episodes. On an episode, it refreshes only that episode.
+- **Fix match** is offered on the series page as well: one apply fixes the
+  series and brings its episodes with it.
 - Initial focus: season tab row if there is more than one season, else the first
   episode.
 - Selecting an episode opens the episode page (mirroring Beacon's content page)
@@ -266,6 +285,40 @@ More from this season
 
 - Season: same header as a series but smaller; episode grid only.
 - Collection/box set: backdrop header, overview, movie poster grid.
+
+### 6.5 Fix match
+
+```
+Fix match
+Choose the right title for "Blade Runner 2099". ...
+┌───────────────────────────────┬──────────────────────────────────────┐
+│ ["blade runner 2099"|]        │ [poster] Blade Runner 2099 (2026)    │
+│                               │          TheMovieDb · Current match  │
+│ A B C D E F                   │          Fifty years after ...       │
+│ G H I J K L                   │ [poster] Blade Runner: Black Lotus   │
+│ M N O P Q R                   │          2021 · TheMovieDb           │
+│ S T U V W X                   │                                      │
+│ Y Z 0 1 2 3                   │                                      │
+│ 4 5 6 7 8 9                   │                                      │
+│ [Clear] [Delete] [Search]     │                                      │
+└───────────────────────────────┴──────────────────────────────────────┘
+                                        [ Cancel ]
+```
+
+- Only on movie and series pages: an episode's match belongs to its series.
+- The query starts as the item's title and searches on open. It goes to the
+  library's enabled metadata providers; no year is sent, because a year read
+  from the file name is a common reason the scan found nothing.
+- The field is not an input: the on-screen keyboard types, as in Search.
+  Physical keys append, Backspace deletes, Escape/Back closes.
+- Results show provider artwork, `Title (year)`, the provider and a two-line
+  overview. The item's current match is labelled.
+- Choosing a result applies it immediately: the server stores the provider ids
+  and replaces metadata and images before it answers. The page then refreshes.
+  There is no extra confirmation, matching Jellyfin's own Identify behaviour;
+  the dialog's subtitle says that choosing replaces metadata.
+- Initial focus: the first result once the first search returns, unless the
+  viewer has started typing; otherwise the first keyboard key.
 
 ## 7. Search
 
@@ -389,12 +442,17 @@ A normal screen in the stack with a vertical list of rows (not a modal):
   - **Refresh content** in the rail re-reads the same screens manually and
     re-reads the library list.
 - **Home**
-  - A Manage Home screen lists every shelf: Continue watching, Next up, My
-    media, Recently added movies, Recently added episodes and Favourites.
+  - A Manage Home screen lists every shelf: Continue watching, Your shows, Next
+    up, Upcoming episodes, My media, Recently added movies, Recently added
+    episodes and Favourites.
   - Move shelves up or down, hide them, show them again later, hide watched
     cards per shelf, choose **Poster** or **Landscape** per shelf, or reset
     Home. My media stays wide because a library card carries its name and
     item count.
+  - **Your shows order** is a precedence list of rules: has an episode ready
+    now, last watched episode, episode in progress, next episode air date and
+    title. Move a rule up or down or turn it off; the first rule that separates
+    two shows decides their order.
   - Hidden shelves stay in the manager, not on Home, so Home is not cluttered
     with a show/hide control.
 - **Libraries in the rail**

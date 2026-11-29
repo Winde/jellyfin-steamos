@@ -1,13 +1,17 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { HomeRowShape, Settings } from '@shared/types'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { HomeRowShape, Settings, StoppedItem, WatchingSortRuleSetting } from '@shared/types'
 import {
   DEFAULT_HOME_ORDER,
   DEFAULT_HOME_ROW_SHAPES,
+  DEFAULT_WATCHING_SORT,
   HOME_ROW_LABELS,
+  WATCHING_SORT_HINTS,
+  WATCHING_SORT_LABELS,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHomeOrder,
-  normalizeHomeRowShapes
+  normalizeHomeRowShapes,
+  normalizeWatchingSort
 } from '@shared/settings'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
@@ -16,20 +20,64 @@ import { ErrorNote } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 
 export function ManageHome({
-  onSettingsChanged
+  onSettingsChanged,
+  onDataChanged
 }: {
   onSettingsChanged: (settings: Settings) => void
+  onDataChanged?: () => void
 }): React.JSX.Element {
   const { data, error } = useAsync(() => window.jellyfin.settings.get(), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [stopped, setStopped] = useState<StoppedItem[] | null>(null)
+  const [stoppedError, setStoppedError] = useState<string | null>(null)
+  const [restoring, setRestoring] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const current = settings ?? data
   const order = normalizeHomeOrder(current?.homeOrder)
   const hidden = normalizeHiddenRows(current?.hiddenHomeRows)
   const hideWatched = normalizeHideWatchedRows(current?.hideWatchedRows)
   const shapes = normalizeHomeRowShapes(current?.homeRowShapes)
+  const watchingSort = normalizeWatchingSort(current?.watchingSort)
   const shapeFor = (id: string): HomeRowShape => shapes[id] ?? DEFAULT_HOME_ROW_SHAPES[id] ?? 'poster'
+
+  useEffect(() => {
+    let cancelled = false
+    window.jellyfin.watching
+      .stopped()
+      .then((list) => {
+        if (!cancelled) setStopped(list)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setStoppedError(errorMessage(reason, 'Could not load stopped items.'))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const restore = async (entry: StoppedItem): Promise<void> => {
+    if (restoring) return
+    setRestoring(entry.id)
+    setStoppedError(null)
+    try {
+      await window.jellyfin.watching.resume(entry.id)
+      const remaining = (stopped ?? []).filter((item) => item.id !== entry.id)
+      setStopped(remaining)
+      onDataChanged?.()
+      // The focused restore button is removed with its row; land on the next
+      // one, or back on the shelves when none are left.
+      window.setTimeout(() => {
+        if (root.current) {
+          focusFirst('[data-stopped-shows] [data-focus]:not(:disabled)', root.current)
+        }
+      }, 0)
+    } catch (reason) {
+      setStoppedError(errorMessage(reason, 'Could not restore that item.'))
+    } finally {
+      setRestoring(null)
+    }
+  }
 
   useLayoutEffect(() => {
     if (!current || !root.current) return
@@ -74,13 +122,29 @@ export function ManageHome({
     void update({ homeRowShapes: { ...shapes, [id]: shape } })
   }
 
+  const moveRule = (index: number, delta: number): void => {
+    const target = index + delta
+    if (target < 0 || target >= watchingSort.length) return
+    const next = [...watchingSort]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    void update({ watchingSort: next })
+  }
+
+  const toggleRule = (rule: WatchingSortRuleSetting['rule']): void => {
+    void update({
+      watchingSort: watchingSort.map((item) =>
+        item.rule === rule ? { ...item, enabled: !item.enabled } : item
+      )
+    })
+  }
+
   return (
     <div className="screen screen--split" ref={root}>
       <header className="browse__head">
         <h1 className="browse__title">Manage Home</h1>
         <p className="browse__sub">
           Choose the shelves on Home, their order, which ones stay hidden until you bring them
-          back, and which ones omit watched cards.
+          back, which ones omit watched cards, and how Your shows is ordered.
         </p>
       </header>
       <ScreenScroll>
@@ -193,7 +257,8 @@ export function ManageHome({
                     homeOrder: [...DEFAULT_HOME_ORDER],
                     hiddenHomeRows: [],
                     hideWatchedRows: [],
-                    homeRowShapes: {}
+                    homeRowShapes: {},
+                    watchingSort: DEFAULT_WATCHING_SORT.map((item) => ({ ...item }))
                   })
                 }
               >
@@ -222,8 +287,109 @@ export function ManageHome({
             </div>
           </section>
 
+          <section className="settings__section">
+            <h2 className="settings__title">Your shows order</h2>
+            <p className="settings__hint">
+              Rules are compared from top to bottom: the first rule that separates two shows
+              decides their order. Ready-now and In-progress put those shows first; Last watched is
+              newest first; Air date is soonest first; Title is A–Z. Turn a rule off to skip it.
+              With no active rules, shows are alphabetical.
+            </p>
+            <div className="settings__order">
+              {watchingSort.map((item, index) => {
+                const label = WATCHING_SORT_LABELS[item.rule]
+                return (
+                  <div
+                    className={`settings-row${item.enabled ? '' : ' is-hidden'}`}
+                    key={item.rule}
+                  >
+                    <span className="settings-row__label" title={WATCHING_SORT_HINTS[item.rule]}>
+                      {label}
+                      {!item.enabled ? <span className="settings-row__state">Off</span> : null}
+                    </span>
+                    <div className="settings-row__actions" data-focus-row>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={!current || index === 0}
+                        aria-label={`Move ${label} up`}
+                        onClick={() => moveRule(index, -1)}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={!current || index === watchingSort.length - 1}
+                        aria-label={`Move ${label} down`}
+                        onClick={() => moveRule(index, 1)}
+                      >
+                        Down
+                      </button>
+                      <button
+                        type="button"
+                        className={`tab${item.enabled ? ' is-active' : ''}`}
+                        data-focus
+                        tabIndex={-1}
+                        disabled={!current}
+                        aria-pressed={item.enabled}
+                        aria-label={`Turn ${item.enabled ? 'off' : 'on'} ${label}`}
+                        onClick={() => toggleRule(item.rule)}
+                      >
+                        {item.enabled ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+
+          {stopped?.length ? (
+            <section className="settings__section">
+              <h2 className="settings__title">Stopped watching</h2>
+              <p className="settings__hint">
+                Series you stopped and movies you abandoned. Restoring a series brings it back to
+                Your shows; restoring a movie brings it back to Continue watching with its progress
+                intact. Jellyfin does not store this; it belongs to this account on this device.
+              </p>
+              <div className="settings__order" data-stopped-shows>
+                {stopped.map((entry) => (
+                  <div className="settings-row" key={entry.id}>
+                    <span className="settings-row__label">
+                      {entry.title}
+                      <span className="settings-row__state">
+                        {entry.kind === 'movie' ? 'Movie' : 'Series'}
+                      </span>
+                    </span>
+                    <div className="settings-row__actions" data-focus-row>
+                      <button
+                        type="button"
+                        className="tab"
+                        data-focus
+                        tabIndex={-1}
+                        disabled={restoring === entry.id}
+                        aria-label={`Restore ${entry.title} to ${
+                          entry.kind === 'movie' ? 'Continue watching' : 'Your shows'
+                        }`}
+                        onClick={() => void restore(entry)}
+                      >
+                        {restoring === entry.id ? 'Restoring…' : 'Restore'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           {error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null}
           {saveError ? <ErrorNote>{saveError}</ErrorNote> : null}
+          {stoppedError ? <ErrorNote>{stoppedError}</ErrorNote> : null}
         </div>
       </ScreenScroll>
     </div>

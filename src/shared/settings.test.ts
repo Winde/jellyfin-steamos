@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   BITRATE_OPTIONS,
   DEFAULT_HOME_ORDER,
+  DEFAULT_WATCHING_SORT,
   UNLIMITED_BITRATE,
+  activeWatchingSort,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHdrMode,
@@ -10,22 +12,38 @@ import {
   normalizeHomeRowShapes,
   normalizeLanguagePreferences,
   normalizePlayerEngine,
-  normalizeSubtitlePreferences
+  normalizeSubtitlePreferences,
+  normalizeWatchingSort
 } from './settings'
 
 describe('home row order', () => {
-  it('default order includes the recently added episodes shelf', () => {
+  it('default order includes the series shelf and the recently added episodes shelf', () => {
+    expect(DEFAULT_HOME_ORDER).toContain('watching')
     expect(DEFAULT_HOME_ORDER).toContain('latest-episodes')
   })
+  it('default order includes the upcoming episodes shelf', () => {
+    expect(DEFAULT_HOME_ORDER).toContain('upcoming')
+  })
   it('keeps a known custom order', () => {
-    const order = ['favourites', 'media', 'continue', 'nextup', 'latest-episodes', 'latest-movies']
+    const order = [
+      'favourites',
+      'media',
+      'continue',
+      'watching',
+      'nextup',
+      'upcoming',
+      'latest-episodes',
+      'latest-movies'
+    ]
     expect(normalizeHomeOrder(order)).toEqual(order)
   })
 
   it('ignores unknown ids and inserts new shelves next to their default neighbour', () => {
     expect(normalizeHomeOrder(['media', 'bogus'])).toEqual([
       'continue',
+      'watching',
       'nextup',
+      'upcoming',
       'media',
       'latest-movies',
       'latest-episodes',
@@ -66,6 +84,57 @@ describe('quality options', () => {
   it('offers 120 Mbps and a no-limit value', () => {
     expect(BITRATE_OPTIONS.map((option) => option.label)).toContain('120 Mbps')
     expect(BITRATE_OPTIONS.at(-1)).toEqual({ value: UNLIMITED_BITRATE, label: 'No limit' })
+  })
+})
+
+describe('Your shows sort rules', () => {
+  it('defaults to ready-now, then last watched, with the extra rules off', () => {
+    expect(activeWatchingSort(undefined)).toEqual(['pending', 'lastPlayed'])
+    expect(DEFAULT_WATCHING_SORT).toEqual([
+      { rule: 'pending', enabled: true },
+      { rule: 'lastPlayed', enabled: true },
+      { rule: 'inProgress', enabled: false },
+      { rule: 'airDate', enabled: false },
+      { rule: 'title', enabled: false }
+    ])
+  })
+
+  it('preserves precedence and enabled flags', () => {
+    const value = [
+      { rule: 'lastPlayed', enabled: true },
+      { rule: 'pending', enabled: false },
+      { rule: 'inProgress', enabled: true }
+    ]
+    expect(normalizeWatchingSort(value)).toEqual([
+      { rule: 'lastPlayed', enabled: true },
+      { rule: 'pending', enabled: false },
+      { rule: 'inProgress', enabled: true },
+      { rule: 'airDate', enabled: false },
+      { rule: 'title', enabled: false }
+    ])
+    expect(activeWatchingSort(value)).toEqual(['lastPlayed', 'inProgress'])
+  })
+
+  it('drops unknown and duplicate rules, then appends new ones disabled', () => {
+    expect(
+      normalizeWatchingSort([
+        { rule: 'title', enabled: true },
+        { rule: 'bogus', enabled: true },
+        { rule: 'title', enabled: false }
+      ])
+    ).toEqual([
+      { rule: 'title', enabled: true },
+      { rule: 'pending', enabled: false },
+      { rule: 'lastPlayed', enabled: false },
+      { rule: 'inProgress', enabled: false },
+      { rule: 'airDate', enabled: false }
+    ])
+  })
+
+  it('accepts the simple rule-id form and ignores an empty value', () => {
+    expect(activeWatchingSort(['lastPlayed', 'title'])).toEqual(['lastPlayed', 'title'])
+    expect(activeWatchingSort([])).toEqual(['pending', 'lastPlayed'])
+    expect(activeWatchingSort('nope')).toEqual(['pending', 'lastPlayed'])
   })
 })
 

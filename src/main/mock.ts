@@ -1,10 +1,12 @@
 import { app, ipcMain } from 'electron'
+import { defaultWatchingSort } from '@shared/settings'
 import type {
   Card,
   HomeData,
   ItemDetail,
   LibraryView,
   PlaybackData,
+  RemoteMatch,
   SessionInfo,
   Settings
 } from '@shared/types'
@@ -65,6 +67,54 @@ function cards(prefix: string, titles: string[], shape: Card['shape']): Card[] {
 const movies = cards('movie', ['The Long Night', 'Harbour Lights', 'Paper Planets', 'Quiet Signal', 'The Glass Hour', 'Northbound'], 'poster')
 const series = cards('series', ['Ashfall', 'The Marlow Files', 'Orbital', 'Field Notes', 'Second Sun', 'The Understory'], 'poster')
 const episodes = cards('episode', ['Pilot', 'The Arrival', 'Low Tide', 'The Signal', 'Afterglow', 'Homecoming'], 'landscape')
+const watching = [
+  { ...series[0], subtitle: 'Next: S1E03', progress: 0.18 },
+  { ...series[1], subtitle: 'Upcoming: S2E01', progress: 1 },
+  { ...series[2], subtitle: 'Missing: S1E07', progress: 0.6 },
+  { ...series[3], subtitle: 'Continue: S1E04', progress: 0.72 }
+]
+const continueWatching = [
+  episodes[0],
+  { ...movies[1], shape: 'landscape' as const },
+  ...episodes.slice(1)
+]
+const stoppedItems = new Map<string, { title: string; kind: 'series' | 'movie' }>()
+
+// Metadata-only placeholders: one already aired and missing, two not aired yet.
+const missingEpisode: Card = {
+  ...episodes[2],
+  id: 'episode-missing',
+  title: 'The Hollow',
+  subtitle: 'Demo Series · S1E7',
+  watched: false,
+  progress: 0,
+  available: false,
+  premiereDate: new Date(Date.now() - 3 * 86_400_000).toISOString()
+}
+const upcomingEpisode: Card = {
+  ...episodes[4],
+  id: 'episode-upcoming',
+  title: 'First Light',
+  subtitle: 'Demo Series · S1E8',
+  watched: false,
+  progress: 0,
+  available: false,
+  premiereDate: new Date(Date.now() + 5 * 86_400_000).toISOString()
+}
+const upcomingEpisode2: Card = {
+  ...episodes[5],
+  id: 'episode-upcoming-2',
+  title: 'A Quiet Season',
+  subtitle: 'Demo Series · S2E1',
+  watched: false,
+  progress: 0,
+  available: false,
+  premiereDate: new Date(Date.now() + 12 * 86_400_000).toISOString()
+}
+const seasonOne = [...episodes, missingEpisode, upcomingEpisode]
+const seasonTwo = [upcomingEpisode2, ...episodes.slice(3)]
+const allEpisodes = [...seasonOne, upcomingEpisode2]
+
 const libraries: LibraryView[] = [
   { id: 'lib-movies', name: 'Movies', collectionType: 'movies', itemTypes: ['Movie'] },
   { id: 'lib-tv', name: 'TV Series', collectionType: 'tvshows', itemTypes: ['Series'] },
@@ -73,8 +123,10 @@ const libraries: LibraryView[] = [
 
 const home: HomeData = {
   rows: [
-    { id: 'continue', title: 'Continue watching', shape: 'landscape', items: episodes },
+    { id: 'continue', title: 'Continue watching', shape: 'landscape', items: continueWatching },
+    { id: 'watching', title: 'Your shows', shape: 'poster', items: watching },
     { id: 'nextup', title: 'Next up', shape: 'landscape', items: episodes.slice(2) },
+    { id: 'upcoming', title: 'Upcoming episodes', shape: 'landscape', items: [upcomingEpisode, upcomingEpisode2] },
     {
       id: 'media',
       title: 'My media',
@@ -94,13 +146,35 @@ const home: HomeData = {
   ]
 }
 
+function visibleHome(): HomeData {
+  return {
+    rows: home.rows
+      .map((row) => ({
+        ...row,
+        items: row.items.filter((item) => {
+          if (item.seriesId && stoppedItems.has(item.seriesId)) return false
+          if (row.id === 'watching' && item.kind === 'series' && stoppedItems.has(item.id)) {
+            return false
+          }
+          if (row.id === 'continue' && item.kind === 'movie' && stoppedItems.has(item.id)) {
+            return false
+          }
+          return true
+        })
+      }))
+      .filter((row) => row.items.length > 0)
+  }
+}
+
 function detailFor(id: string): ItemDetail {
   const movie = movies.find((item) => item.id === id) ?? movies[0]
-  const episode = episodes.find((item) => item.id === id)
+  const episode = allEpisodes.find((item) => item.id === id)
   const show = series.find((item) => item.id === id)
   const isSeries = Boolean(show)
   const isEpisode = Boolean(episode)
-  const title = show?.title ?? (isEpisode ? episodes[2].title : movie.title)
+  const available = episode ? episode.available !== false : true
+  const index = /S(\d+)E(\d+)/.exec(episode?.subtitle ?? '')
+  const title = show?.title ?? (isEpisode ? episode!.title : movie.title)
   return {
     id,
     kind: isSeries ? 'series' : isEpisode ? 'episode' : 'movie',
@@ -112,19 +186,23 @@ function detailFor(id: string): ItemDetail {
     minutes: isSeries ? null : 112,
     rating: 'TV-14',
     genres: ['Drama', 'Mystery', 'Science Fiction'],
+    providerIds: isEpisode ? {} : { Tmdb: String(9000 + (isSeries ? 1 : 0)) },
     image: art(title, '#0b1a2c', '#12384f'),
     image2x: art(title, '#0b1a2c', '#12384f'),
     favourite: false,
     watched: false,
+    stoppedWatching: !isEpisode && stoppedItems.has(id),
     resumeAt: isSeries || isEpisode ? 0 : 900_000,
-    playItemId: isEpisode ? id : isSeries ? 'episode-3' : id,
+    playItemId: isEpisode ? (available ? id : null) : isSeries ? 'episode-3' : id,
     series: isEpisode ? { id: 'series-1', title: 'Ashfall' } : null,
-    seasonIndex: isEpisode ? 1 : null,
-    episodeIndex: isEpisode ? 3 : null,
+    seasonIndex: isEpisode ? Number(index?.[1] ?? 1) : null,
+    episodeIndex: isEpisode ? Number(index?.[2] ?? 3) : null,
+    premiereDate: episode?.premiereDate ?? null,
+    available,
     seasons: isSeries
       ? [
-          { id: 'season-1', title: 'Season 1', index: 1, episodes },
-          { id: 'season-2', title: 'Season 2', index: 2, episodes: episodes.slice(3) }
+          { id: 'season-1', title: 'Season 1', index: 1, episodes: seasonOne },
+          { id: 'season-2', title: 'Season 2', index: 2, episodes: seasonTwo }
         ]
       : [],
     people: [
@@ -149,7 +227,7 @@ function detailFor(id: string): ItemDetail {
       ...(isEpisode
         ? [
             { id: 'next', title: 'Next episode', shape: 'landscape' as const, items: [episodes[3]] },
-            { id: 'season', title: 'More from this season', shape: 'landscape' as const, items: episodes.filter((item) => item.id !== id) }
+            { id: 'season', title: 'More from this season', shape: 'landscape' as const, items: allEpisodes.filter((item) => item.id !== id) }
           ]
         : [])
     ]
@@ -162,10 +240,11 @@ function settings(): Settings {
     autoplayNext: true,
     preferredAudioLanguages: [],
     preferredSubtitleLanguages: [],
-    homeOrder: ['continue', 'nextup', 'media', 'latest-movies', 'latest-episodes', 'favourites'],
+    homeOrder: ['continue', 'watching', 'nextup', 'upcoming', 'media', 'latest-movies', 'latest-episodes', 'favourites'],
     hiddenHomeRows: [],
     hideWatchedRows: [],
     homeRowShapes: {},
+    watchingSort: defaultWatchingSort(),
     railLibraries: null,
     hdrMode: 'auto',
     playerEngine: 'web'
@@ -188,8 +267,8 @@ export function registerMockIpc(): void {
   ipcMain.handle('auth:addServer', () => server)
   ipcMain.handle('auth:discover', () => [{ url: server.url, name: server.name, id: server.id }])
 
-  ipcMain.handle('catalog:home', () => home)
-  ipcMain.handle('catalog:cachedHome', () => home)
+  ipcMain.handle('catalog:home', () => visibleHome())
+  ipcMain.handle('catalog:cachedHome', () => visibleHome())
   ipcMain.handle('catalog:browse', () => ({ libraries }))
   ipcMain.handle('catalog:browseLibrary', (_event, libraryId: string) => {
     const library = libraries.find((item) => item.id === libraryId) ?? libraries[0]
@@ -221,8 +300,49 @@ export function registerMockIpc(): void {
     message: 'Demo mode: a real Jellyfin server metadata refresh is not available.'
   }))
 
+  ipcMain.handle('identify:search', (_event, _kind: string, query: string) => {
+    const term = query.trim().toLowerCase()
+    const pool = [...movies, ...series]
+    const found = pool.filter((item) => item.title.toLowerCase().includes(term)).slice(0, 5)
+    return (found.length ? found : pool.slice(0, 4)).map((item, index): RemoteMatch => {
+      const tmdb = String(4000 + index)
+      return {
+        key: `demo:${item.id}`,
+        name: item.title,
+        year: item.year ?? null,
+        provider: 'TheMovieDb',
+        overview: 'Demo mode: a sample match. Connect to a Jellyfin server to search its metadata providers.',
+        image: item.image,
+        providerIds: { Tmdb: tmdb },
+        payload: {
+          Name: item.title,
+          ProviderIds: { Tmdb: tmdb },
+          ProductionYear: item.year ?? undefined,
+          SearchProviderName: 'TheMovieDb'
+        }
+      }
+    })
+  })
+  ipcMain.handle('identify:apply', () => undefined)
+
   ipcMain.handle('favourites:toggle', (_event, _id: string, on: boolean) => on)
   ipcMain.handle('watch:mark', (_event, _id: string, watched: boolean) => watched)
+  ipcMain.handle('watching:stop', (_event, id: string, kind: 'series' | 'movie', title: string) => {
+    stoppedItems.set(id, { title, kind })
+    return true
+  })
+  ipcMain.handle('watching:resume', (_event, id: string) => {
+    stoppedItems.delete(id)
+    return true
+  })
+  ipcMain.handle('watching:stopped', () =>
+    [...stoppedItems].map(([id, entry]) => ({
+      id,
+      kind: entry.kind,
+      title: entry.title,
+      stoppedAt: Date.now()
+    }))
+  )
 
   ipcMain.handle('playback:open', (_event, itemId: string): PlaybackData => {
     const item = detailFor(itemId)

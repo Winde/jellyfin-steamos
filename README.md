@@ -95,8 +95,10 @@ prewarm, security and current limits.
 ## What works in 0.6.0
 
 - Server discovery, Quick Connect and username/password sign-in.
-- Home rows: Continue watching, Next up, My media, Recently added movies,
-  Recently added episodes, Favourites.
+- Home rows: Continue watching, Your shows, Next up, Upcoming episodes, My media,
+  Recently added movies, Recently added episodes, Favourites.
+- Missing and unaired episodes stay visible with **Missing** / **Airs 4 Dec**
+  badges; the **Upcoming episodes** shelf lists the nearest unaired ones.
 - Live content updates over Jellyfin's WebSocket: a completed library scan
   refreshes Home, Browse, Favourites and the open Detail page without a
   restart. **Refresh content** in the rail is the manual fallback.
@@ -117,6 +119,20 @@ prewarm, security and current limits.
   can be set to turn on automatically. With no preference, the server default
   applies.
 - Favourite and watched/unwatched, optimistic and confirmed by the server.
+- **Your shows** is the series-level shelf Jellyfin itself does not have: one
+  poster per show with an episode still ahead of the furthest one watched —
+  playable, missing, or not yet aired. A caught-up show with an announced or
+  missing episode stays on the shelf instead of disappearing, labelled
+  "Upcoming" or "Missing". Manage Home stores a precedence list for its order:
+  an episode ready now first and the most recently watched next by default, with
+  in-progress, air-date and title rules also available. **Stop watching** on a
+  series page removes it from that shelf and from Continue watching, Next up and
+  Upcoming (starting it again, or **Add to Your shows**, brings it back). Movies
+  have **Abandon watching** on their detail page: the movie leaves Continue
+  watching, keeps its resume point, and returns when you play it again. Manage
+  Home lists stopped items and restores them. This is local to the account and
+  never marks episodes watched. The derivation and the upstream proposal are in
+  [docs/client-side-enhancements.md](docs/client-side-enhancements.md).
 - Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
   choose which libraries get their own rail entry, from Settings → Manage Home /
   Libraries.
@@ -127,6 +143,11 @@ prewarm, security and current limits.
   library; it can take several minutes and may overwrite custom images. Movie,
   series and episode detail pages also have a targeted **Refresh metadata**
   action; a series refresh includes its seasons and episodes.
+- **Fix match** on a movie or series page searches the library's metadata
+  providers and applies the right title: provider ids, metadata and images, with
+  seasons and episodes for a series. It searches by name, not the year parsed
+  from the file, so a title like *Blade Runner 2099* (read as year 2099) can
+  still be matched. Administrator action, like Refresh metadata.
 - HDR display detection with Auto / Force HDR / Off. When detection fails,
   Settings shows the Electron display, Chromium media-query, session and
   Wayland signals, and Force HDR lets a SteamOS display be tested anyway.
@@ -202,6 +223,8 @@ documented exception is the media URL itself, which Chromium needs to play.
 - [docs/plan.md](docs/plan.md) — scope, architecture, milestones.
 - [docs/ux.md](docs/ux.md) — screen-by-screen UX and focus rules.
 - [docs/jellyfin-api.md](docs/jellyfin-api.md) — endpoints and playback contract.
+- [docs/client-side-enhancements.md](docs/client-side-enhancements.md) — local
+  viewing-state features and their upstream proposal.
 - [docs/install-steamos.md](docs/install-steamos.md) — AppImage, Steam shortcut,
   controller layout and updates.
 - [docs/native-player.md](docs/native-player.md) — optional native mpv engine,

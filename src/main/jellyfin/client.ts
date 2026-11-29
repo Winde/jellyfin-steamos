@@ -9,6 +9,8 @@ import type {
   DetailKind,
   DiscoveredServer,
   HomeData,
+  HomeRowShape,
+  IdentifyKind,
   ItemDetail,
   LibraryScanResult,
   LibraryView,
@@ -17,11 +19,14 @@ import type {
   PlaybackOptions,
   ProgressReport,
   QuickConnectStart,
+  RemoteMatch,
   SeasonBlock,
   SearchData,
   ServerInfo,
   SessionInfo,
   Settings,
+  StoppedItem,
+  StoppedKind,
   StopReport,
   SubtitleTrack
 } from '@shared/types'
@@ -30,8 +35,11 @@ import { hdrAllowedFor, hdrDisplayFrom } from '../display'
 import { ProgressQueue, type ProgressEvent } from '../progress-queue'
 import { SessionStore, serverInfo, type StoredSession } from '../session'
 import { SettingsStore } from '../settings'
+import { WatchingStore } from '../watching'
 import {
   DEFAULT_HOME_ROW_SHAPES,
+  HOME_ROW_LABELS,
+  activeWatchingSort,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHomeOrder,
@@ -42,6 +50,13 @@ import { authHeader } from './auth'
 import { filterHomeRows } from './home-rows'
 import { pickAudioTrack, pickSubtitleTrack } from './language'
 import { playMethodFor } from './playback'
+import {
+  buildWatchingCards,
+  filterStopped,
+  WATCHING_LIMIT,
+  watchingEntries,
+  type WatchingEntry
+} from './watching'
 import {
   buildDeviceProfile,
   buildNativeDeviceProfile,
@@ -54,7 +69,7 @@ import {
   subtitleUrl,
   ticks
 } from './profile'
-import { backdropUrl, episodeLabel, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
+import { backdropUrl, episodeLabel, isUpcomingEpisode, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
 import type {
   AuthenticationResult,
   BaseItem,
@@ -62,6 +77,7 @@ import type {
   PublicSystemInfo,
   QueryResult,
   QuickConnectResult,
+  RemoteSearchResult,
   SessionUser
 } from './types'
 
@@ -84,6 +100,7 @@ export class HttpError extends Error {
 export interface JellyfinClientOptions {
   session: SessionStore
   settings: SettingsStore
+  watching: WatchingStore
   homeStore: HomeStore
   pageStore: PageStore
   progressPath: string
@@ -106,9 +123,15 @@ function query(params: Record<string, string | number | boolean | null | undefin
 }
 
 export class JellyfinClient {
+  private static readonly VIRTUAL_CACHE_MS = 5 * 60_000
+  private static readonly PLAYED_CACHE_MS = 5 * 60_000
+  private static readonly PLAYED_HISTORY_LIMIT = 5_000
   private readonly fetchImpl: FetchImpl
   private readonly progress: ProgressQueue
   private quickConnect: { serverUrl: string; secret: string } | null = null
+  private virtualCache: { scope: string; at: number; items: BaseItem[] } | null = null
+  private virtualLoad: Promise<BaseItem[]> | null = null
+  private playedCache: { scope: string; at: number; items: BaseItem[] } | null = null
 
   constructor(private readonly options: JellyfinClientOptions) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => net.fetch(input, init))
@@ -225,7 +248,15 @@ export class JellyfinClient {
     this.options.homeStore.clear()
     this.options.pageStore.clear()
     this.quickConnect = null
+    this.clearContentCache()
     this.options.onDataChanged?.()
+  }
+
+  /** Drop catalog data that lives only in memory, after a scan or library event. */
+  clearContentCache(): void {
+    this.virtualCache = null
+    this.virtualLoad = null
+    this.playedCache = null
   }
 
   async publicInfo(serverUrl: string): Promise<ServerInfo> {
@@ -256,6 +287,7 @@ export class JellyfinClient {
     this.options.pageStore.clear()
     this.options.session.save(session)
     this.ensureQueue()
+    this.clearContentCache()
     this.options.onDataChanged?.()
   }
 
@@ -332,23 +364,71 @@ export class JellyfinClient {
   }
 
   async home(): Promise<HomeData> {
+    const session = this.requireSession()
     const views = await this.views()
     const settings = this.options.settings.get()
-    const shapes: Record<string, 'poster' | 'landscape'> = {
+    const shapes: Record<string, HomeRowShape> = {
       ...DEFAULT_HOME_ROW_SHAPES,
       ...normalizeHomeRowShapes(settings.homeRowShapes)
     }
-    const [resume, nextUp, latestMovies, latestEpisodes, favourites] = await Promise.all([
+    const hidden = normalizeHiddenRows(settings.hiddenHomeRows)
+    const watchingEnabled = !hidden.includes('watching')
+    // One Next Up read feeds both the episode row and the series row; when the
+    // series row is hidden there is no reason to ask for the larger pool.
+    const nextUpLimit = watchingEnabled ? WATCHING_LIMIT + 4 : 12
+    const stopped = this.options.watching.ids(`${session.serverId}:${session.userId}`)
+    // Caught-up shows need playback history and virtual episodes; only read
+    // them when the shelf is visible.
+    const playedRequest = watchingEnabled
+      ? this.recentPlayedItems().catch(() => [] as BaseItem[])
+      : Promise.resolve([] as BaseItem[])
+    const virtualRequest = this.allVirtualEpisodes().catch(() => [] as BaseItem[])
+    const [resume, nextUpItems, playedItems, virtualItems, latestMovies, latestEpisodes, favourites] = await Promise.all([
       this.resumeRow(shapes.continue).catch(() => [] as Card[]),
-      this.nextUpRow(shapes.nextup).catch(() => [] as Card[]),
+      this.nextUpItems(nextUpLimit).catch(() => [] as BaseItem[]),
+      playedRequest,
+      virtualRequest,
       this.latestRow(views, 'movies', 'Movie', shapes['latest-movies']).catch(() => [] as Card[]),
       this.latestEpisodesRow(views, shapes['latest-episodes']).catch(() => [] as Card[]),
       this.favouritesRow(shapes.favourites).catch(() => [] as Card[])
     ])
+    const continueWatching = filterStopped(resume, stopped)
+    const upcomingEpisodes = virtualItems
+      .filter(isUpcomingEpisode)
+      .filter((item) => !item.SeriesId || !stopped.has(item.SeriesId))
+      .sort((a, b) => Date.parse(a.PremiereDate ?? '') - Date.parse(b.PremiereDate ?? ''))
+      .slice(0, 18)
+      .map((item) => toCard(session.serverUrl, item, shapes.upcoming))
+    const nextUp = filterStopped(
+      nextUpItems.map((item) => toCard(session.serverUrl, item, shapes.nextup)),
+      stopped
+    )
+    const entries = watchingEnabled
+      ? watchingEntries(
+          nextUpItems,
+          playedItems,
+          virtualItems,
+          stopped,
+          activeWatchingSort(settings.watchingSort)
+        )
+      : []
+    const watching = entries.length
+      ? await this.watchingRow(entries, shapes.watching).catch(() => [] as Card[])
+      : []
 
     const rows: HomeData['rows'] = []
-    if (resume.length) rows.push({ id: 'continue', title: 'Continue watching', shape: shapes.continue, items: resume })
-    if (nextUp.length) rows.push({ id: 'nextup', title: 'Next up', shape: shapes.nextup, items: nextUp })
+    if (continueWatching.length) {
+      rows.push({ id: 'continue', title: 'Continue watching', shape: shapes.continue, items: continueWatching })
+    }
+    if (watching.length) {
+      rows.push({ id: 'watching', title: HOME_ROW_LABELS.watching, shape: shapes.watching, items: watching })
+    }
+    if (nextUp.length) {
+      rows.push({ id: 'nextup', title: 'Next up', shape: shapes.nextup, items: nextUp.slice(0, 12) })
+    }
+    if (upcomingEpisodes.length) {
+      rows.push({ id: 'upcoming', title: 'Upcoming episodes', shape: shapes.upcoming, items: upcomingEpisodes })
+    }
     if (views.length) {
       rows.push({
         id: 'media',
@@ -363,7 +443,7 @@ export class JellyfinClient {
 
     const visible = filterHomeRows(
       rows,
-      normalizeHiddenRows(settings.hiddenHomeRows),
+      hidden,
       normalizeHideWatchedRows(settings.hideWatchedRows)
     )
     const order = normalizeHomeOrder(settings.homeOrder)
@@ -373,6 +453,25 @@ export class JellyfinClient {
     const data = { rows: visible }
     if (visible.length) this.options.homeStore.save(this.scope(), data)
     return data
+  }
+
+  async stopWatching(id: string, kind: StoppedKind, title: string): Promise<boolean> {
+    this.options.watching.stop(this.scope(), { id, kind, title })
+    // The row and every episode shelf change, so the boot cache cannot survive.
+    this.options.homeStore.clear()
+    this.options.onDataChanged?.()
+    return true
+  }
+
+  async resumeWatching(id: string): Promise<boolean> {
+    this.options.watching.resume(this.scope(), id)
+    this.options.homeStore.clear()
+    this.options.onDataChanged?.()
+    return true
+  }
+
+  async stoppedItems(): Promise<StoppedItem[]> {
+    return this.options.watching.list(this.scope())
   }
 
   async cachedHome(): Promise<HomeData | null> {
@@ -388,6 +487,7 @@ export class JellyfinClient {
         method: 'POST',
         token: session.token
       })
+      this.clearContentCache()
       return {
         started: true,
         message:
@@ -413,6 +513,7 @@ export class JellyfinClient {
       for (const view of views) {
         await this.refreshItem(view.id)
       }
+      this.clearContentCache()
       return {
         started: true,
         message:
@@ -432,6 +533,7 @@ export class JellyfinClient {
   async refreshItemMetadata(itemId: string): Promise<LibraryScanResult> {
     try {
       await this.refreshItem(itemId)
+      this.clearContentCache()
       return {
         started: true,
         message: 'Metadata and image refresh requested. This can take a moment.'
@@ -462,6 +564,72 @@ export class JellyfinClient {
     )
   }
 
+  /**
+   * The server's own Identify search. It goes through whichever metadata
+   * providers the library has enabled, so it finds titles the scan missed.
+   */
+  async searchRemoteMatches(kind: IdentifyKind, queryText: string): Promise<RemoteMatch[]> {
+    const session = this.requireSession()
+    const name = queryText.trim()
+    if (name.length < 2) return []
+    const results = await this.request<RemoteSearchResult[]>(
+      session.serverUrl,
+      `/Items/RemoteSearch/${kind === 'movie' ? 'Movie' : 'Series'}`,
+      {
+        method: 'POST',
+        token: session.token,
+        // Name only on purpose: the item's stored year is usually what broke
+        // the match, so sending it again would hide the right result.
+        body: { SearchInfo: { Name: name } }
+      }
+    )
+    return (results ?? []).map((result, index) => {
+      const providerIds = result.ProviderIds ?? {}
+      const identity = Object.keys(providerIds)
+        .sort()
+        .map((key) => `${key}:${providerIds[key]}`)
+        .join(',')
+      return {
+        key: `${result.SearchProviderName ?? 'provider'}:${
+          identity || `${result.Name ?? ''}:${result.ProductionYear ?? ''}:${index}`
+        }`,
+        name: result.Name ?? 'Untitled',
+        year: result.ProductionYear ?? null,
+        provider: result.SearchProviderName ?? null,
+        overview: result.Overview ?? '',
+        image: result.ImageUrl ?? null,
+        providerIds,
+        payload: result
+      }
+    })
+  }
+
+  /**
+   * Apply one Identify result. The server stores the provider ids and fetches
+   * the rest, including seasons and episodes for a series, before it answers.
+   */
+  async applyRemoteMatch(itemId: string, match: RemoteMatch): Promise<void> {
+    const session = this.requireSession()
+    try {
+      await this.request<void>(
+        session.serverUrl,
+        `/Items/RemoteSearch/Apply/${encodeURIComponent(itemId)}${query({
+          replaceAllImages: true
+        })}`,
+        { method: 'POST', token: session.token, body: match.payload }
+      )
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        throw new Error('A Jellyfin administrator account is required to fix a match.')
+      }
+      throw error
+    }
+    this.options.homeStore.clear()
+    this.options.pageStore.clear()
+    this.clearContentCache()
+    this.options.onDataChanged?.()
+  }
+
   async browse(): Promise<BrowseData> {
     return { libraries: await this.views() }
   }
@@ -488,12 +656,12 @@ export class JellyfinClient {
     return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
-  private async nextUpRow(shape: 'poster' | 'landscape'): Promise<Card[]> {
+  private async nextUpItems(limit: number): Promise<BaseItem[]> {
     const session = this.requireSession()
     const result = await this.request<QueryResult>(
       session.serverUrl,
       `/Shows/NextUp${query({
-        limit: 12,
+        limit,
         fields: CARD_FIELDS,
         enableUserData: true,
         enableImages: true,
@@ -502,7 +670,70 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
+    return result.Items ?? []
+  }
+
+  /**
+   * Recently played or in-progress episodes with their LastPlayedDate. Used to
+   * find the furthest point reached in each series and to order the shelf.
+   */
+  private async recentPlayedItems(): Promise<BaseItem[]> {
+    const session = this.requireSession()
+    const scope = `${session.serverId}:${session.userId}`
+    if (
+      this.playedCache &&
+      this.playedCache.scope === scope &&
+      Date.now() - this.playedCache.at < JellyfinClient.PLAYED_CACHE_MS
+    ) {
+      return this.playedCache.items
+    }
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        recursive: true,
+        includeItemTypes: 'Episode',
+        sortBy: 'DatePlayed',
+        sortOrder: 'Descending',
+        limit: JellyfinClient.PLAYED_HISTORY_LIMIT,
+        enableUserData: true,
+        enableImages: false
+      })}`,
+      { token: session.token }
+    )
+    const items = (result.Items ?? []).filter(
+      (item) =>
+        Boolean(item.UserData?.LastPlayedDate) ||
+        Boolean(item.UserData?.Played) ||
+        (item.UserData?.PlaybackPositionTicks ?? 0) > 0
+    )
+    this.playedCache = { scope, at: Date.now(), items }
+    return items
+  }
+
+  /**
+   * Resolve the series behind the entries in one read. Series progress and
+   * unplayed counts come with it; a fully played series is still kept, because
+   * the entry can come from a missing or announced episode after it.
+   */
+  private async watchingRow(
+    entries: readonly WatchingEntry[],
+    shape: HomeRowShape
+  ): Promise<Card[]> {
+    if (!entries.length) return []
+    const session = this.requireSession()
+    const ids = entries.map((entry) => entry.seriesId)
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        ids: ids.join(','),
+        fields: CARD_FIELDS,
+        enableUserData: true,
+        enableImages: true,
+        imageTypeLimit: 1
+      })}`,
+      { token: session.token }
+    )
+    return buildWatchingCards(session.serverUrl, result.Items ?? [], entries, shape)
   }
 
   private async latestRow(
@@ -543,6 +774,9 @@ export class JellyfinClient {
         parentId: view.id,
         recursive: true,
         includeItemTypes: 'Episode',
+        // Virtual missing entries can be the newest items on the server. Filter
+        // them in the query so they cannot fill the limit and leave the row empty.
+        excludeLocationTypes: 'Virtual',
         sortBy: 'DateCreated',
         sortOrder: 'Descending',
         limit: 18,
@@ -553,7 +787,9 @@ export class JellyfinClient {
       })}`,
       { token: session.token }
     )
-    return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
+    return (result.Items ?? [])
+      .filter((item) => item.LocationType !== 'Virtual')
+      .map((item) => toCard(session.serverUrl, item, shape))
   }
 
   private async favouritesRow(shape: 'poster' | 'landscape' = 'poster'): Promise<Card[]> {
@@ -627,17 +863,26 @@ export class JellyfinClient {
       minutes: minutesOf(item),
       rating: item.OfficialRating ?? null,
       genres: item.Genres ?? [],
+      providerIds: item.ProviderIds ?? {},
       image: backdropUrl(session.serverUrl, item, 1920),
       image2x: backdropUrl(session.serverUrl, item, 2560),
       favourite: Boolean(item.UserData?.IsFavorite),
       watched: Boolean(item.UserData?.Played),
+      stoppedWatching:
+        (kind === 'series' || kind === 'movie') &&
+        this.options.watching.isStopped(`${session.serverId}:${session.userId}`, item.Id ?? id),
       resumeAt: msFromTicks(item.UserData?.PlaybackPositionTicks),
-      playItemId: kind === 'movie' || kind === 'episode' ? item.Id ?? null : null,
+      playItemId:
+        (kind === 'movie' || kind === 'episode') && item.LocationType !== 'Virtual'
+          ? item.Id ?? null
+          : null,
       series: item.SeriesId
         ? { id: item.SeriesId, title: item.SeriesName ?? 'Series' }
         : null,
       seasonIndex: item.ParentIndexNumber ?? null,
       episodeIndex: item.IndexNumber ?? null,
+      premiereDate: item.PremiereDate ?? null,
+      available: item.LocationType !== 'Virtual',
       seasons: [],
       people: [],
       similar: [],
@@ -662,10 +907,13 @@ export class JellyfinClient {
       detail.people = peopleCards(session.serverUrl, item)
       detail.similar = await this.similar(session.serverUrl, detail.id).catch(() => [])
       const next = await this.nextUpForSeries(session.serverUrl, detail.id).catch(() => null)
+      const playable = seasons
+        .flatMap((season) => season.episodes)
+        .filter((episode) => episode.available !== false)
       detail.playItemId =
-        next?.id ??
-        seasons.find((season) => season.episodes.length)?.episodes.find((episode) => !episode.watched)?.id ??
-        seasons.find((season) => season.episodes.length)?.episodes[0]?.id ??
+        (next && next.available !== false ? next.id : null) ??
+        playable.find((episode) => !episode.watched)?.id ??
+        playable[0]?.id ??
         null
       detail.rows = rowsFor(detail)
     }
@@ -682,8 +930,8 @@ export class JellyfinClient {
           episodes
         }
       ]
-      detail.playItemId =
-        episodes.find((episode) => !episode.watched)?.id ?? episodes[0]?.id ?? null
+      const playable = episodes.filter((episode) => episode.available !== false)
+      detail.playItemId = playable.find((episode) => !episode.watched)?.id ?? playable[0]?.id ?? null
     }
 
     if (kind === 'episode') {
@@ -755,6 +1003,7 @@ export class JellyfinClient {
     })
     this.options.homeStore.clear()
     this.options.pageStore.clear()
+    this.clearContentCache()
     this.options.onDataChanged?.()
     return on
   }
@@ -767,6 +1016,7 @@ export class JellyfinClient {
     })
     this.options.homeStore.clear()
     this.options.pageStore.clear()
+    this.clearContentCache()
     this.options.onDataChanged?.()
     return watched
   }
@@ -822,6 +1072,18 @@ export class JellyfinClient {
     if (response.ErrorCode) throw new Error(String(response.ErrorCode))
     const source = response.MediaSources?.[0]
     if (!source) throw new Error('This item has no playable source.')
+    // Pressing play on a show or movie the viewer stopped is a clear
+    // "watching again" signal. Restore it before progress lands so Home brings
+    // the series or the movie's resume point back.
+    const stopId =
+      item.Type === 'Series' || item.Type === 'Movie' ? item.Id : item.SeriesId
+    if (stopId) {
+      const scope = `${session.serverId}:${session.userId}`
+      if (this.options.watching.isStopped(scope, stopId)) {
+        this.options.watching.resume(scope, stopId)
+        this.options.homeStore.clear()
+      }
+    }
     const mediaSourceId = source.Id ?? item.Id ?? itemId
     const playSessionId = response.PlaySessionId ?? `local-${Date.now()}`
     const streams = source.MediaStreams ?? item.MediaStreams ?? []
@@ -966,6 +1228,9 @@ export class JellyfinClient {
     if (options.flush !== false) await this.progress.flush()
     if (options.refresh !== false) {
       this.options.homeStore.clear()
+      // A finished play changes last-watched and the furthest position. Virtual
+      // episodes did not change, so keep that (much larger) cache.
+      this.playedCache = null
       this.options.onDataChanged?.()
     }
   }
@@ -1068,17 +1333,42 @@ export class JellyfinClient {
 
   private async seasonsFor(serverUrl: string, seriesId: string): Promise<SeasonBlock[]> {
     const session = this.requireSession()
-    const result = await this.request<QueryResult>(
-      serverUrl,
-      `/Shows/${encodeURIComponent(seriesId)}/Seasons${query({
-        enableUserData: true,
-        enableImages: true,
-        imageTypeLimit: 1,
-        fields: CARD_FIELDS
-      })}`,
-      { token: session.token }
-    )
-    const seasons = (result.Items ?? []).slice().sort((a, b) => (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0))
+    const [result, virtual] = await Promise.all([
+      this.request<QueryResult>(
+        serverUrl,
+        `/Shows/${encodeURIComponent(seriesId)}/Seasons${query({
+          enableUserData: true,
+          enableImages: true,
+          imageTypeLimit: 1,
+          fields: CARD_FIELDS
+        })}`,
+        { token: session.token }
+      ),
+      this.virtualEpisodesForSeries(seriesId)
+    ])
+    const virtualBySeason = new Map<string, BaseItem[]>()
+    for (const episode of virtual) {
+      if (!episode.SeasonId) continue
+      const list = virtualBySeason.get(episode.SeasonId) ?? []
+      list.push(episode)
+      virtualBySeason.set(episode.SeasonId, list)
+    }
+    const seasonItems = (result.Items ?? []).slice()
+    const knownSeasonIds = new Set(seasonItems.map((season) => season.Id).filter(Boolean) as string[])
+    // A season with no files may be filtered from /Seasons even though its
+    // virtual episodes exist, so recover it from the episode's parent.
+    for (const episode of virtual) {
+      if (!episode.SeasonId || knownSeasonIds.has(episode.SeasonId)) continue
+      knownSeasonIds.add(episode.SeasonId)
+      const index = episode.ParentIndexNumber ?? 0
+      seasonItems.push({
+        Id: episode.SeasonId,
+        Name: index === 0 ? 'Specials' : `Season ${index}`,
+        Type: 'Season',
+        IndexNumber: index
+      })
+    }
+    const seasons = seasonItems.slice().sort((a, b) => (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0))
     return Promise.all(
       seasons.map(async (season) => {
         const index = season.IndexNumber ?? 0
@@ -1087,29 +1377,130 @@ export class JellyfinClient {
           title: index === 0 ? 'Specials' : (season.Name ?? `Season ${index}`),
           index,
           episodes: season.Id
-            ? await this.episodesForSeason(serverUrl, seriesId, season.Id)
+            ? await this.episodesForSeason(serverUrl, seriesId, season.Id, virtualBySeason.get(season.Id) ?? [])
             : []
         }
       })
     )
   }
 
-  private async episodesForSeason(serverUrl: string, seriesId: string, seasonId: string): Promise<Card[]> {
+  /**
+   * Metadata providers create missing and unaired episodes as virtual items.
+   * Jellyfin 12.1 ignores `locationTypes` when `parentId` is a series, so read
+   * the virtual episodes once for the whole library and keep them briefly.
+   */
+  private async allVirtualEpisodes(): Promise<BaseItem[]> {
     const session = this.requireSession()
-    const result = await this.request<QueryResult>(
-      serverUrl,
-      `/Shows/${encodeURIComponent(seriesId)}/Episodes${query({
-        seasonId,
-        fields: CARD_FIELDS,
-        enableUserData: true,
-        enableImages: true,
-        imageTypeLimit: 1,
-        sortBy: 'ParentIndexNumber,IndexNumber',
-        sortOrder: 'Ascending'
-      })}`,
-      { token: session.token }
+    const scope = `${session.serverId}:${session.userId}`
+    if (
+      this.virtualCache &&
+      this.virtualCache.scope === scope &&
+      Date.now() - this.virtualCache.at < JellyfinClient.VIRTUAL_CACHE_MS
+    ) {
+      return this.virtualCache.items
+    }
+    if (this.virtualLoad) return this.virtualLoad
+    this.virtualLoad = this.fetchVirtualEpisodes(session)
+      .then((items) => {
+        this.virtualCache = { scope, at: Date.now(), items }
+        return items
+      })
+      .finally(() => {
+        this.virtualLoad = null
+      })
+    return this.virtualLoad
+  }
+
+  private async fetchVirtualEpisodes(session: StoredSession): Promise<BaseItem[]> {
+    const items: BaseItem[] = []
+    const pageSize = 500
+    let start = 0
+    while (true) {
+      const result = await this.request<QueryResult>(
+        session.serverUrl,
+        `/Items${query({
+          recursive: true,
+          includeItemTypes: 'Episode',
+          locationTypes: 'Virtual',
+          startIndex: start,
+          limit: pageSize,
+          enableTotalRecordCount: true,
+          fields: CARD_FIELDS,
+          enableUserData: true,
+          enableImages: true,
+          imageTypeLimit: 1
+        })}`,
+        { token: session.token }
+      )
+      const page = result.Items ?? []
+      items.push(...page)
+      start += page.length
+      const total = result.TotalRecordCount ?? items.length
+      if (!page.length || items.length >= total) break
+    }
+    return items
+  }
+
+  private async virtualEpisodesForSeries(seriesId: string): Promise<BaseItem[]> {
+    try {
+      const items = await this.allVirtualEpisodes()
+      return items.filter((episode) => episode.SeriesId === seriesId)
+    } catch {
+      return []
+    }
+  }
+
+  private async episodesForSeason(
+    serverUrl: string,
+    seriesId: string,
+    seasonId: string,
+    virtual?: BaseItem[]
+  ): Promise<Card[]> {
+    const session = this.requireSession()
+    const [result, extra] = await Promise.all([
+      this.request<QueryResult>(
+        serverUrl,
+        `/Shows/${encodeURIComponent(seriesId)}/Episodes${query({
+          seasonId,
+          fields: CARD_FIELDS,
+          enableUserData: true,
+          enableImages: true,
+          imageTypeLimit: 1,
+          sortBy: 'ParentIndexNumber,IndexNumber',
+          sortOrder: 'Ascending'
+        })}`,
+        { token: session.token }
+      ),
+      virtual !== undefined
+        ? Promise.resolve(virtual)
+        : this.virtualEpisodesForSeries(seriesId).then((items) =>
+            items.filter((episode) => episode.SeasonId === seasonId)
+          )
+    ])
+    const items: BaseItem[] = []
+    const bySlot = new Map<string, number>()
+    for (const item of [...(result.Items ?? []), ...extra]) {
+      if (!item.Id) continue
+      // Some providers leave a virtual duplicate next to the file it mirrors.
+      // Keep one entry per season/episode number, preferring the real file.
+      const slot =
+        item.IndexNumber != null
+          ? `${item.ParentIndexNumber ?? 0}:${item.IndexNumber}`
+          : `id:${item.Id}`
+      const at = bySlot.get(slot)
+      if (at === undefined) {
+        bySlot.set(slot, items.length)
+        items.push(item)
+      } else if (items[at].LocationType === 'Virtual' && item.LocationType !== 'Virtual') {
+        items[at] = item
+      }
+    }
+    items.sort(
+      (a, b) =>
+        (a.ParentIndexNumber ?? 0) - (b.ParentIndexNumber ?? 0) ||
+        (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0)
     )
-    return (result.Items ?? []).map((item) => toCard(serverUrl, item, 'landscape'))
+    return items.map((item) => toCard(serverUrl, item, 'landscape'))
   }
 
   private async children(id: string): Promise<BaseItem[]> {
@@ -1152,7 +1543,9 @@ export class JellyfinClient {
 
   private async nextEpisode(serverUrl: string, item: BaseItem): Promise<NextEpisode | null> {
     if (!item.SeriesId || !item.SeasonId || item.IndexNumber == null) return null
-    const episodes = await this.episodesForSeason(serverUrl, item.SeriesId, item.SeasonId)
+    const episodes = (await this.episodesForSeason(serverUrl, item.SeriesId, item.SeasonId, [])).filter(
+      (episode) => episode.available !== false
+    )
     const current = episodes.findIndex((episode) => episode.id === item.Id)
     if (current >= 0 && current + 1 < episodes.length) {
       return nextFromCard(episodes[current + 1])

@@ -42,11 +42,20 @@ const api: JellyfinApi = {
     refreshMetadata: () => ipcRenderer.invoke('library:refreshMetadata'),
     refreshItem: (itemId: string) => ipcRenderer.invoke('library:refreshItem', itemId)
   },
+  identify: {
+    search: (kind, search) => ipcRenderer.invoke('identify:search', kind, search),
+    apply: (itemId, match) => ipcRenderer.invoke('identify:apply', itemId, match)
+  },
   favourites: {
     toggle: (itemId, on) => ipcRenderer.invoke('favourites:toggle', itemId, on)
   },
   watch: {
     mark: (itemId, watched) => ipcRenderer.invoke('watch:mark', itemId, watched)
+  },
+  watching: {
+    stop: (id, kind, title) => ipcRenderer.invoke('watching:stop', id, kind, title),
+    resume: (id) => ipcRenderer.invoke('watching:resume', id),
+    stopped: () => ipcRenderer.invoke('watching:stopped')
   },
   playback: {
     open: (itemId, options?: PlaybackOptions) => ipcRenderer.invoke('playback:open', itemId, options),

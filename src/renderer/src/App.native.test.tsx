@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDetail, JellyfinApi, NativeClosedEvent, Settings } from '@shared/types'
+import { defaultWatchingSort } from '@shared/settings'
 import App from './App'
 import { clearDetailCache } from './screens/Detail'
 
@@ -22,15 +23,19 @@ const detail: ItemDetail = {
   minutes: 90,
   rating: null,
   genres: [],
+  providerIds: {},
   image: null,
   image2x: null,
   favourite: false,
   watched: false,
+  stoppedWatching: false,
   resumeAt: 0,
   playItemId: 'movie-1',
   series: null,
   seasonIndex: null,
   episodeIndex: null,
+  premiereDate: null,
+  available: true,
   seasons: [],
   people: [],
   similar: [],
@@ -72,6 +77,15 @@ function mountApp(): void {
     },
     favourites: { toggle: async (_id: string, on: boolean) => on },
     watch: { mark: async (_id: string, on: boolean) => on },
+    identify: {
+      search: async () => [],
+      apply: async () => undefined
+    },
+    watching: {
+      stop: async () => true,
+      resume: async () => true,
+      stopped: async () => []
+    },
     playback: {
       open: async () => null,
       start: async () => undefined,
@@ -152,6 +166,7 @@ beforeEach(() => {
     hiddenHomeRows: [],
     hideWatchedRows: [],
     homeRowShapes: {},
+    watchingSort: defaultWatchingSort(),
     railLibraries: null,
     hdrMode: 'auto',
     playerEngine: 'mpv'
@@ -212,5 +227,24 @@ describe('native handoff', () => {
     )
     expect(screen.queryByText('Starting native player')).toBeNull()
     expect(uiReady).not.toHaveBeenCalled()
+  })
+})
+
+describe('fix match', () => {
+  it('opens the identify dialog and hands focus back to its button on Back', async () => {
+    await openFirstItem()
+    const fix = screen.getByText('Fix match')
+
+    fix.focus()
+    fireEvent.click(fix)
+    const dialog = await screen.findByRole('dialog', { name: 'Fix match' })
+    expect(dialog).toBeTruthy()
+    await waitFor(() =>
+      expect(dialog.querySelector('.identify__field')?.textContent).toContain('First Light')
+    )
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fix match' })).toBeNull())
+    expect(document.activeElement).toBe(fix)
   })
 })

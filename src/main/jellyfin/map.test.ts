@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BaseItem } from './types'
-import { minutesOf, progressOf, toCard } from './map'
+import { isUpcomingEpisode, minutesOf, progressOf, toCard } from './map'
 
 const movie: BaseItem = {
   Id: 'abc',
@@ -52,6 +52,21 @@ describe('item mapping', () => {
     expect(card.watched).toBe(true)
   })
 
+  it('marks a virtual episode as unavailable and keeps its air date', () => {
+    const card = toCard('http://media.local:8096', {
+      Id: 'ep-missing',
+      Name: 'The Hollow',
+      Type: 'Episode',
+      SeriesName: 'A Series',
+      ParentIndexNumber: 1,
+      IndexNumber: 7,
+      LocationType: 'Virtual',
+      PremiereDate: '2026-11-20T00:00:00.000Z'
+    })
+    expect(card.available).toBe(false)
+    expect(card.premiereDate).toBe('2026-11-20T00:00:00.000Z')
+  })
+
   it('falls back to the parent thumb only when the episode has no still', () => {
     const card = toCard('http://media.local:8096', {
       Id: 'ep',
@@ -89,5 +104,16 @@ describe('item mapping', () => {
     expect(
       progressOf({ UserData: { PlayedPercentage: 33.7 } })
     ).toBeCloseTo(0.337)
+  })
+
+  it('treats only unaired virtual episodes as upcoming', () => {
+    const future = '2099-12-05T00:00:00.000Z'
+    const past = '2000-01-01T00:00:00.000Z'
+    expect(isUpcomingEpisode({ Type: 'Episode', LocationType: 'Virtual', PremiereDate: future })).toBe(true)
+    // A file we already have is never upcoming, even with a future date.
+    expect(isUpcomingEpisode({ Type: 'Episode', LocationType: 'FileSystem', PremiereDate: future })).toBe(false)
+    // A virtual item that already aired is missing, not upcoming.
+    expect(isUpcomingEpisode({ Type: 'Episode', LocationType: 'Virtual', PremiereDate: past })).toBe(false)
+    expect(isUpcomingEpisode({ Type: 'Episode', LocationType: 'Virtual' })).toBe(false)
   })
 })

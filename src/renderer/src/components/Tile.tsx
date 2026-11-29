@@ -1,6 +1,6 @@
 import { Check } from 'iconoir-react'
 import type { Card } from '@shared/types'
-import { runtimeLabel } from '../lib/format'
+import { episodeAvailabilityLabel, isFutureDate, runtimeLabel } from '../lib/format'
 
 interface TileProps {
   card: Card
@@ -11,10 +11,12 @@ interface TileProps {
 export function Tile({ card, onSelect, onFocus }: TileProps): React.JSX.Element {
   const progress = card.progress ?? 0
   const watched = Boolean(card.watched)
+  const unavailable = card.available === false
+  const availability = episodeAvailabilityLabel(card.premiereDate, card.available)
   return (
     <button
       type="button"
-      className={`tile tile--${card.shape}${watched ? ' tile--watched' : ''}`}
+      className={`tile tile--${card.shape}${watched ? ' tile--watched' : ''}${unavailable ? ' tile--unavailable' : ''}`}
       data-focus
       tabIndex={-1}
       onClick={() => onSelect(card)}
@@ -30,6 +32,13 @@ export function Tile({ card, onSelect, onFocus }: TileProps): React.JSX.Element 
           </span>
         )}
         {card.kind === 'library' ? <span className="tile__badge">{card.subtitle}</span> : null}
+        {availability ? (
+          <span
+            className={`tile__availability${isFutureDate(card.premiereDate) ? ' is-upcoming' : ' is-missing'}`}
+          >
+            {availability}
+          </span>
+        ) : null}
         {card.unplayedCount && card.kind === 'series' ? (
           <span className="tile__count">{card.unplayedCount} unplayed</span>
         ) : null}
@@ -59,7 +68,13 @@ export function Tile({ card, onSelect, onFocus }: TileProps): React.JSX.Element 
 }
 
 function tileLabel(card: Card): string {
-  return [card.title, card.subtitle, runtimeLabel(card.minutes), card.watched ? 'watched' : null]
+  return [
+    card.title,
+    card.subtitle,
+    episodeAvailabilityLabel(card.premiereDate, card.available),
+    runtimeLabel(card.minutes),
+    card.watched ? 'watched' : null
+  ]
     .filter(Boolean)
     .join(', ')
 }

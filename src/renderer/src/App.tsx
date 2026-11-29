@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type {
   Card,
   HomeData,
+  IdentifyTarget,
   LibraryView,
   NativeClosedEvent,
   SessionInfo,
@@ -12,6 +13,7 @@ import { useInput, type Action } from './input/useInput'
 import { focusFirst, getFocused, move, setFocused } from './nav/focus'
 import { NavRail, type RailSection } from './components/NavRail'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { IdentifyDialog } from './components/IdentifyDialog'
 import { LicencesDialog } from './components/LicencesDialog'
 import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
 import { DelayedSpinner } from './components/ui'
@@ -78,6 +80,7 @@ export default function App(): React.JSX.Element {
   const [nativeNotice, setNativeNotice] = useState<string | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [licences, setLicences] = useState(false)
+  const [identify, setIdentify] = useState<IdentifyTarget | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   const [knownUpdate, setKnownUpdate] = useState<UpdateInfo | null>(null)
   const [booted, setBooted] = useState(false)
@@ -90,6 +93,7 @@ export default function App(): React.JSX.Element {
   const nativePrewarmed = useRef(false)
   const inputGraceUntil = useRef(0)
   const dialogReturn = useRef<HTMLElement | null>(null)
+  const identifyReturn = useRef<HTMLElement | null>(null)
   const licencesReturn = useRef<HTMLElement | null>(null)
   const updateReturn = useRef<HTMLElement | null>(null)
   const focusByRoute = useRef(new Map<number, HTMLElement>())
@@ -419,6 +423,23 @@ export default function App(): React.JSX.Element {
     else focusFirst()
   }, [])
 
+  const openIdentify = useCallback((target: IdentifyTarget) => {
+    identifyReturn.current = getFocused()
+    setIdentify(target)
+  }, [])
+
+  const closeIdentify = useCallback(() => {
+    setIdentify(null)
+    const previous = identifyReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  const matchChanged = useCallback(() => {
+    clearDetailCache()
+    setRefreshKey((key) => key + 1)
+  }, [])
+
   const openLicences = useCallback(() => {
     licencesReturn.current = getFocused()
     setLicences(true)
@@ -529,6 +550,10 @@ export default function App(): React.JSX.Element {
         cancelSignOut()
         return
       }
+      if (identify) {
+        closeIdentify()
+        return
+      }
       const active = document.activeElement as HTMLElement | null
       if (active instanceof HTMLInputElement) {
         active.blur()
@@ -578,6 +603,20 @@ export default function App(): React.JSX.Element {
         return
       }
       if (action === 'back') cancelSignOut()
+      return
+    }
+    // Identify is modal too: arrows stay inside the dialog and A activates the
+    // focused control, whether that is a key or a match.
+    if (identify) {
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back') closeIdentify()
       return
     }
     switch (action) {
@@ -733,6 +772,7 @@ export default function App(): React.JSX.Element {
               setRefreshKey((key) => key + 1)
               void loadPreferences()
             }}
+            onDataChanged={() => setRefreshKey((key) => key + 1)}
           />
         )
       case 'item':
@@ -743,6 +783,7 @@ export default function App(): React.JSX.Element {
             onOpen={openCard}
             onOpenSeries={(id) => openSeries(id)}
             onPlay={play}
+            onFixMatch={openIdentify}
             refreshKey={refreshKey}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
           />
@@ -802,6 +843,10 @@ export default function App(): React.JSX.Element {
       ) : null}
 
       {licences ? <LicencesDialog onClose={closeLicences} /> : null}
+
+      {identify ? (
+        <IdentifyDialog target={identify} onClose={closeIdentify} onMatched={matchChanged} />
+      ) : null}
 
       {update && update.name !== 'checking' ? (
         <UpdateDialog

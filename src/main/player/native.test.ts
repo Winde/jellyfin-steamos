@@ -23,6 +23,7 @@ const settings: Settings = {
   hiddenHomeRows: [],
   hideWatchedRows: [],
   homeRowShapes: {},
+  watchingSort: [],
   railLibraries: null,
   hdrMode: 'auto',
   playerEngine: 'mpv'

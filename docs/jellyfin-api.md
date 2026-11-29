@@ -170,6 +170,14 @@ GET /Shows/NextUp?limit=12&enableUserData=true&enableImages=true
 Returns episodes in series order, typically the next unwatched episode for each
 series. A new account can get an empty result.
 
+**Your shows and stopped items**
+
+These are client-side viewing-state features, not Jellyfin API behaviour.
+Their definition, derivation, local storage and upstream proposal are in
+[client-side-enhancements.md](client-side-enhancements.md). The client uses
+`NextUp`, recent played episodes and virtual episodes to derive them; treat the
+local stopped list as a preference, not server data.
+
 **Latest**
 
 ```
@@ -262,6 +270,45 @@ GET /Shows/{seriesId}/Episodes?seasonId=<seasonId>
 
 Specials arrive as a season with `IndexNumber: 0`. Keep the server's order and
 label it "Specials" rather than hiding it.
+
+**Missing and upcoming episodes**
+
+Jellyfin stores episodes it knows from metadata but has no file for as virtual
+items (`LocationType: "Virtual"`). The season and episode endpoints hide them
+unless the signed-in user has `DisplayMissingEpisodes` on. Read them directly,
+but not with `parentId=<seriesId>`: Jellyfin 12.x ignores the filter for a series
+parent and returns the owned episodes. Read the library instead and match
+`SeriesId`:
+
+```
+GET /Items?recursive=true&includeItemTypes=Episode&locationTypes=Virtual
+    &startIndex=0&limit=500&enableTotalRecordCount=true
+    &enableUserData=true&enableImages=true&imageTypeLimit=1
+```
+
+Page until `TotalRecordCount`, cache briefly, and filter the result by
+`SeriesId`. Merge those with the owned episodes for each season, deduplicating by
+season/episode number and preferring the item that has a file. A virtual
+episode's season may not appear in `/Shows/{id}/Seasons`; create it from the
+episode's `SeasonId`, `ParentIndexNumber` and `PremiereDate`. `PremiereDate` is
+always present in the DTO (it is not an `ItemFields` value): a past date means a
+released episode is missing, a future date means unaired. Neither is playable,
+so keep them out of Play, Next up and autoplay.
+
+For the Home shelf, ask for exactly the unaired virtual episodes, soonest
+first. Do not use `/Shows/Upcoming`: it starts at yesterday and includes files
+the library already has, so an owned episode can appear as "upcoming".
+
+```
+GET /Items?recursive=true&includeItemTypes=Episode&locationTypes=Virtual
+    &isUnaired=true&sortBy=PremiereDate&sortOrder=Ascending&limit=18
+    &enableUserData=true&enableImages=true&imageTypeLimit=1
+```
+
+Virtual items must also be kept out of "Recently added episodes". Exclude them
+in the query with `excludeLocationTypes=Virtual`; filtering the returned page in
+the client is too late, because the newest virtual entries can fill the limit and
+leave only owned episodes outside it.
 
 **Box set**
 
@@ -527,6 +574,39 @@ GET /UserItems/{itemId}/UserData
 
 Useful after a write if the response shape is not enough.
 
+**Identify (fix a match)**
+
+Search the providers the item's library has enabled:
+
+```
+POST /Items/RemoteSearch/Series            (or /Movie)
+{ "SearchInfo": { "Name": "Blade Runner 2099" } }
+
+-> [ { "Name": "...", "ProviderIds": { "Tmdb": "171802" },
+       "ProductionYear": 2026, "PremiereDate": "...",
+       "ImageUrl": "https://image.tmdb.org/...",
+       "SearchProviderName": "TheMovieDb", "Overview": "..." } ]
+```
+
+Apply one result by posting the object back unchanged:
+
+```
+POST /Items/RemoteSearch/Apply/{itemId}?replaceAllImages=true
+<the RemoteSearchResult above>
+```
+
+- Send **no year** in `SearchInfo`. A year parsed from the file name is often
+  what broke the automatic match; repeating it hides the right result.
+- `ImageUrl` is absolute and can be shown directly (the CSP allows http/https).
+- Apply is administrator-only (`RequiresElevation`, 403 otherwise). It sets the
+  provider ids, then runs a full item refresh with `ReplaceAllMetadata = true`
+  and `RemoveOldMetadata = true` before it answers, so metadata and images are
+  current on return. A series brings its seasons and episodes with it; an
+  episode cannot be identified on its own, because its match belongs to the
+  series.
+- Because all metadata is replaced, local edits on the item are lost. Say so in
+  the UI before applying.
+
 ## 7. Pitfalls
 
 - **Ticks everywhere.** Never pass milliseconds to `PositionTicks` or
@@ -551,6 +631,9 @@ Useful after a write if the response shape is not enough.
   loopback proxy is the portable fallback.
 - **`EnableUserData=true`** is required for progress, watched and favourite
   state. Forgetting it produces a UI that looks empty.
+- **Titles that end in a number.** `Blade Runner 2099` is parsed with
+  production year 2099, and a provider search filtered by that year finds
+  nothing. Search by name when identifying (see Identify above).
 - **`Fields`** controls payload size. Ask for `MediaSources` only on playback
   and detail requests, not on every browse page.
 

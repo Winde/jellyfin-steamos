@@ -119,6 +119,17 @@ export function episodeLabel(item: BaseItem): string | null {
   return `S${season}`
 }
 
+/**
+ * Upcoming means both "not in the library" and "not aired yet". The server's
+ * Upcoming endpoint also returns files it already has, including ones that
+ * aired yesterday, so filter on the item itself.
+ */
+export function isUpcomingEpisode(item: BaseItem): boolean {
+  if (item.LocationType !== 'Virtual' || !item.PremiereDate) return false
+  const time = new Date(item.PremiereDate).getTime()
+  return Number.isFinite(time) && time > Date.now()
+}
+
 export function toCard(serverUrl: string, item: BaseItem, shape?: CardShape): Card {
   const kind = kindOf(item)
   const resolvedShape = shape ?? shapeOf(kind)
@@ -154,7 +165,9 @@ export function toCard(serverUrl: string, item: BaseItem, shape?: CardShape): Ca
     watched: Boolean(item.UserData?.Played),
     unplayedCount: item.UserData?.UnplayedItemCount ?? null,
     rating: item.OfficialRating ?? null,
-    seriesId: item.SeriesId ?? null
+    seriesId: item.SeriesId ?? null,
+    premiereDate: item.PremiereDate ?? null,
+    available: item.LocationType !== 'Virtual'
   }
 }
 

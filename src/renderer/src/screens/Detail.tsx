@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Heart, HeartSolid } from 'iconoir-react'
-import type { Card, ItemDetail as ItemDetailData } from '@shared/types'
+import type { Card, IdentifyTarget, ItemDetail as ItemDetailData } from '@shared/types'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
 import { Row } from '../components/Row'
 import { ScreenScroll } from '../components/ScreenScroll'
 import { Tile } from '../components/Tile'
 import { RefreshNote } from '../components/RefreshNote'
-import { SkeletonBlock } from '../components/Skeleton'
+import { SkeletonBlock, SkeletonRows } from '../components/Skeleton'
 import { ErrorNote } from '../components/ui'
 import { errorMessage } from '../lib/errors'
-import { runtimeLabel } from '../lib/format'
+import { episodeAvailabilityLabel, runtimeLabel } from '../lib/format'
 
 const detailCache = new Map<string, ItemDetailData>()
 
@@ -24,6 +24,7 @@ interface DetailProps {
   onOpen: (card: Card) => void
   onOpenSeries: (id: string, title: string) => void
   onPlay: (itemId: string, startAtMs?: number) => void
+  onFixMatch: (target: IdentifyTarget) => void
   refreshKey?: number
   onDataChanged?: () => void
 }
@@ -34,6 +35,7 @@ export function Detail({
   onOpen,
   onOpenSeries,
   onPlay,
+  onFixMatch,
   refreshKey = 0,
   onDataChanged
 }: DetailProps): React.JSX.Element | null {
@@ -51,7 +53,8 @@ export function Detail({
   const [expanded, setExpanded] = useState(false)
   const [favourite, setFavourite] = useState<boolean | null>(null)
   const [watched, setWatched] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState<'favourite' | 'watched' | 'refresh' | null>(null)
+  const [stopped, setStopped] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState<'favourite' | 'watched' | 'watching' | 'refresh' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
   const placed = useRef(false)
@@ -62,6 +65,7 @@ export function Detail({
     setExpanded(false)
     setFavourite(null)
     setWatched(null)
+    setStopped(null)
     setActionMessage(null)
   }, [itemId, data])
 
@@ -81,7 +85,9 @@ export function Detail({
         ? '.tab'
         : data.kind === 'collection'
           ? '.row__track [data-focus]'
-          : '[data-testid="play"]',
+          : data.playItemId
+            ? '[data-testid="play"]'
+            : '.button-row [data-focus]',
       root.current ?? undefined
     )
   }, [data])
@@ -106,10 +112,31 @@ export function Detail({
 
   const isFavourite = favourite ?? data.favourite
   const isWatched = watched ?? data.watched
+  const isStopped = stopped ?? data.stoppedWatching
   const resuming = data.resumeAt > 5000
   const playItemId = data.playItemId
   const selectedSeason = data.seasons[Math.min(seasonIndex, Math.max(0, data.seasons.length - 1))]
   const canExpand = data.overview.length > 360
+  const availability = episodeAvailabilityLabel(data.premiereDate, data.available)
+  const identifyKind = data.kind === 'movie' || data.kind === 'series' ? data.kind : null
+  const canStopWatching =
+    data.kind === 'series' || (data.kind === 'movie' && (resuming || isStopped))
+  const stopWatchingLabel =
+    data.kind === 'movie'
+      ? isStopped
+        ? 'Add to Continue watching'
+        : 'Abandon watching'
+      : isStopped
+        ? 'Add to Your shows'
+        : 'Stop watching'
+  const stopWatchingTitle =
+    data.kind === 'movie'
+      ? isStopped
+        ? 'Bring this movie back to Continue watching'
+        : 'Hide this movie from Continue watching; your progress stays'
+      : isStopped
+        ? 'Bring this series back to Your shows'
+        : 'Hide this series from Your shows, Continue watching and Next up'
   const meta = [
     data.year ? String(data.year) : null,
     runtimeLabel(data.minutes),
@@ -148,6 +175,26 @@ export function Detail({
     } catch (reason) {
       setWatched(null)
       setActionError(errorMessage(reason, 'Could not change the watched state.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleStopped = async (): Promise<void> => {
+    if (busy) return
+    if (data.kind !== 'series' && data.kind !== 'movie') return
+    const next = !isStopped
+    setBusy('watching')
+    setActionError(null)
+    setActionMessage(null)
+    setStopped(next)
+    try {
+      if (next) await window.jellyfin.watching.stop(data.id, data.kind, data.title)
+      else await window.jellyfin.watching.resume(data.id)
+      onDataChanged?.()
+    } catch (reason) {
+      setStopped(null)
+      setActionError(errorMessage(reason, 'Could not change the watching state.'))
     } finally {
       setBusy(null)
     }
@@ -198,6 +245,15 @@ export function Detail({
           ) : null}
           <h1 className="page-head__title">{data.title}</h1>
           {meta ? <p className="page-head__sub">{meta}</p> : null}
+          {availability ? (
+            <p
+              className={`page-head__availability${availability === 'Missing' ? ' is-missing' : ' is-upcoming'}`}
+            >
+              {availability === 'Missing'
+                ? 'Missing from your library'
+                : `${availability} · Not yet in your library`}
+            </p>
+          ) : null}
           {data.overview ? (
             <div className="page-head__summary">
               <p className={`page-head__desc${canExpand && !expanded ? ' is-clamped' : ''}`}>
@@ -270,7 +326,20 @@ export function Detail({
               )}
               <span>{isFavourite ? 'Favourited' : 'Favourite'}</span>
             </button>
-            {data.kind !== 'series' && data.kind !== 'season' && data.kind !== 'collection' ? (
+            {canStopWatching ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() => void toggleStopped()}
+                disabled={busy === 'watching'}
+                title={stopWatchingTitle}
+              >
+                {busy === 'watching' ? 'Saving…' : stopWatchingLabel}
+              </button>
+            ) : null}
+            {data.available !== false && data.kind !== 'series' && data.kind !== 'season' && data.kind !== 'collection' ? (
               <button
                 type="button"
                 className="button button--ghost"
@@ -292,6 +361,25 @@ export function Detail({
                 disabled={busy === 'refresh'}
               >
                 {busy === 'refresh' ? 'Refreshing…' : 'Refresh metadata'}
+              </button>
+            ) : null}
+            {identifyKind ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() =>
+                  onFixMatch({
+                    id: data.id,
+                    title: data.title,
+                    kind: identifyKind,
+                    providerIds: data.providerIds
+                  })
+                }
+                title="Choose the right title when the metadata is missing or wrong"
+              >
+                Fix match
               </button>
             ) : null}
           </div>
@@ -362,9 +450,7 @@ function DetailSkeleton({ card }: { card?: Card }): React.JSX.Element {
         </div>
       </header>
       <div className="screen__scroll">
-        <div className="rows">
-          <SkeletonBlock className="skeleton--tile" />
-        </div>
+        <SkeletonRows rows={2} tiles={6} />
       </div>
     </div>
   )

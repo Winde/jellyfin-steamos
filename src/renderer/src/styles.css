@@ -514,7 +514,8 @@ button {
 
 .tile__badge,
 .tile__count,
-.tile__watched {
+.tile__watched,
+.tile__availability {
   position: absolute;
   top: 10px;
   left: 10px;
@@ -525,6 +526,19 @@ button {
   font-size: 0.68rem;
   font-weight: 650;
   backdrop-filter: blur(8px);
+}
+
+.tile__availability {
+  background: rgba(8, 11, 16, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.tile__availability.is-upcoming {
+  color: #9ad7ff;
+}
+
+.tile__availability.is-missing {
+  color: #ffcf8a;
 }
 
 .tile__count {
@@ -559,6 +573,11 @@ button {
 
 .tile--watched .tile__art img {
   filter: brightness(0.62) saturate(0.7);
+}
+
+.tile--unavailable .tile__art img,
+.tile--unavailable .tile__art-empty {
+  filter: saturate(0.5) brightness(0.68);
 }
 
 /* --------------------------------------------------------------- page head */
@@ -596,7 +615,7 @@ button {
 .page-head__body {
   position: relative;
   z-index: 1;
-  width: min(840px, 78%);
+  width: min(980px, 82%);
   padding: 44px var(--gutter);
   display: flex;
   flex-direction: column;
@@ -637,6 +656,24 @@ button {
   margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+.page-head__availability {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(8, 11, 16, 0.6);
+  color: #ffcf8a;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.page-head__availability.is-upcoming {
+  color: #9ad7ff;
 }
 
 .page-head__summary {
@@ -947,6 +984,145 @@ button {
 .key--primary {
   background: var(--accent);
   color: var(--accent-ink);
+}
+
+/* ------------------------------------------------------------- identify */
+
+.identify__head {
+  flex: 0 0 auto;
+}
+
+.identify__head .dialog__message {
+  margin-bottom: 0;
+}
+
+.identify__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(290px, 350px) 1fr;
+  gap: 24px;
+}
+
+.identify__panel {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 4px;
+}
+
+.identify__panel .key {
+  min-height: 42px;
+}
+
+.identify__field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  margin-bottom: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 1rem;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.identify__placeholder {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.identify__busy {
+  margin-left: auto;
+}
+
+.identify__results {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 6px 4px 4px;
+}
+
+.identify__match {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  text-align: left;
+}
+
+.identify__match.is-focused {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: rgba(0, 164, 220, 0.12);
+}
+
+.identify__match:disabled {
+  opacity: 0.6;
+}
+
+.identify__art {
+  flex: 0 0 auto;
+  width: 54px;
+  height: 81px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.identify__art--empty {
+  background: linear-gradient(160deg, #1b2333, #0d111a);
+}
+
+.identify__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.identify__name {
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+
+.identify__meta {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.identify__overview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #c6cbd6;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 980px) {
+  .identify__body {
+    grid-template-columns: 1fr;
+  }
+
+  .identify__results {
+    max-height: 38vh;
+  }
 }
 
 /* ------------------------------------------------------------ onboarding */
@@ -1297,6 +1473,14 @@ button {
 
 .dialog--licences {
   width: min(980px, 94vw);
+}
+
+.dialog--identify {
+  width: min(1080px, 94vw);
+  max-height: min(88vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .dialog__licences {

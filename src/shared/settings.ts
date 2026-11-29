@@ -1,8 +1,17 @@
-import type { HomeRowShape, HdrMode, PlayerEngine, SubtitleLanguagePreference } from './types'
+import type {
+  HomeRowShape,
+  HdrMode,
+  PlayerEngine,
+  SubtitleLanguagePreference,
+  WatchingSortRule,
+  WatchingSortRuleSetting
+} from './types'
 
 export const DEFAULT_HOME_ORDER = [
   'continue',
+  'watching',
   'nextup',
+  'upcoming',
   'media',
   'latest-movies',
   'latest-episodes',
@@ -11,7 +20,9 @@ export const DEFAULT_HOME_ORDER = [
 
 export const HOME_ROW_LABELS: Record<string, string> = {
   continue: 'Continue watching',
+  watching: 'Your shows',
   nextup: 'Next up',
+  upcoming: 'Upcoming episodes',
   media: 'My media',
   'latest-movies': 'Recently added movies',
   'latest-episodes': 'Recently added episodes',
@@ -20,7 +31,9 @@ export const HOME_ROW_LABELS: Record<string, string> = {
 
 export const DEFAULT_HOME_ROW_SHAPES: Record<string, HomeRowShape> = {
   continue: 'landscape',
+  watching: 'poster',
   nextup: 'landscape',
+  upcoming: 'landscape',
   'latest-movies': 'poster',
   'latest-episodes': 'landscape',
   favourites: 'poster'
@@ -34,6 +47,86 @@ export function normalizeHomeRowShapes(value: unknown): Record<string, HomeRowSh
     if (shape === 'poster' || shape === 'landscape') shapes[id] = shape
   }
   return shapes
+}
+
+/** Your shows ordering rules, displayed in this order until the viewer moves them. */
+export const WATCHING_SORT_RULES: WatchingSortRule[] = [
+  'pending',
+  'lastPlayed',
+  'inProgress',
+  'airDate',
+  'title'
+]
+
+export const WATCHING_SORT_LABELS: Record<WatchingSortRule, string> = {
+  pending: 'Has an episode ready now',
+  lastPlayed: 'Last watched episode',
+  inProgress: 'Episode in progress',
+  airDate: 'Next episode air date',
+  title: 'Title'
+}
+
+export const WATCHING_SORT_HINTS: Record<WatchingSortRule, string> = {
+  pending: 'Shows with a playable next episode come first.',
+  lastPlayed: 'Most recently watched show first.',
+  inProgress: 'Shows part-way through an episode come first.',
+  airDate: 'Soonest next episode first; ready-now shows count as now.',
+  title: 'Alphabetical order.'
+}
+
+/** Default precedence: something to watch now, then the most recently watched. */
+export const DEFAULT_WATCHING_SORT: WatchingSortRuleSetting[] = [
+  { rule: 'pending', enabled: true },
+  { rule: 'lastPlayed', enabled: true },
+  { rule: 'inProgress', enabled: false },
+  { rule: 'airDate', enabled: false },
+  { rule: 'title', enabled: false }
+]
+
+export function defaultWatchingSort(): WatchingSortRuleSetting[] {
+  return DEFAULT_WATCHING_SORT.map((item) => ({ ...item }))
+}
+
+function isWatchingSortRule(value: unknown): value is WatchingSortRule {
+  return WATCHING_SORT_RULES.includes(value as WatchingSortRule)
+}
+
+/**
+ * Keep every known rule exactly once, preserving the stored order and enabled
+ * flags. A build that adds a rule appends it disabled rather than changing the
+ * viewer's precedence. An empty or malformed value falls back to the default.
+ */
+export function normalizeWatchingSort(value: unknown): WatchingSortRuleSetting[] {
+  if (!Array.isArray(value) || value.length === 0) return defaultWatchingSort()
+  const seen = new Set<WatchingSortRule>()
+  const result: WatchingSortRuleSetting[] = []
+  for (const item of value) {
+    const rule =
+      typeof item === 'string'
+        ? item
+        : item && typeof item === 'object'
+          ? (item as { rule?: unknown }).rule
+          : null
+    if (!isWatchingSortRule(rule) || seen.has(rule)) continue
+    const enabled =
+      typeof item === 'string'
+        ? true
+        : (item as { enabled?: unknown }).enabled !== false
+    seen.add(rule)
+    result.push({ rule, enabled })
+  }
+  if (!result.length) return defaultWatchingSort()
+  for (const rule of WATCHING_SORT_RULES) {
+    if (!seen.has(rule)) result.push({ rule, enabled: false })
+  }
+  return result
+}
+
+/** The rule ids the sorter actually applies, in precedence order. */
+export function activeWatchingSort(value: unknown): WatchingSortRule[] {
+  return normalizeWatchingSort(value)
+    .filter((item) => item.enabled)
+    .map((item) => item.rule)
 }
 
 /**

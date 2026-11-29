@@ -3,10 +3,13 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   BrowseSort,
+  IdentifyKind,
   NativePlaybackOptions,
   PlaybackOptions,
   ProgressReport,
+  RemoteMatch,
   Settings,
+  StoppedKind,
   StopReport
 } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
@@ -19,6 +22,7 @@ import { normalizePrewarmMode, NativePlayer } from './player/native'
 import { SessionStore } from './session'
 import { SettingsStore } from './settings'
 import { currentAppImage, relaunchArgs, Updater } from './updates'
+import { WatchingStore } from './watching'
 
 /** How long the closing overlay stays up before the window goes. */
 export const CLOSING_OVERLAY_MS = 2000
@@ -27,12 +31,14 @@ const userData = (): string => app.getPath('userData')
 
 export const sessionStore = new SessionStore(userData)
 export const settingsStore = new SettingsStore(userData)
+export const watchingStore = new WatchingStore(userData)
 export const homeStore = new HomeStore(userData)
 export const pageStore = new PageStore(userData)
 
 export const client = new JellyfinClient({
   session: sessionStore,
   settings: settingsStore,
+  watching: watchingStore,
   homeStore,
   pageStore,
   progressPath: join(userData(), 'progress-queue.json')
@@ -63,6 +69,7 @@ const events = new JellyfinEvents({
   onContentChanged: () => {
     homeStore.clear()
     pageStore.clear()
+    client.clearContentCache()
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('content:changed')
     }
@@ -176,12 +183,24 @@ export function registerIpc(): void {
   ipcMain.handle('library:refreshMetadata', () => client.refreshMetadata())
   ipcMain.handle('library:refreshItem', (_event, itemId: string) => client.refreshItemMetadata(itemId))
 
+  ipcMain.handle('identify:search', (_event, kind: IdentifyKind, search: string) =>
+    client.searchRemoteMatches(kind, search)
+  )
+  ipcMain.handle('identify:apply', (_event, itemId: string, match: RemoteMatch) =>
+    client.applyRemoteMatch(itemId, match)
+  )
+
   ipcMain.handle('favourites:toggle', (_event, itemId: string, on: boolean) =>
     client.toggleFavourite(itemId, on)
   )
   ipcMain.handle('watch:mark', (_event, itemId: string, watched: boolean) =>
     client.markWatched(itemId, watched)
   )
+  ipcMain.handle('watching:stop', (_event, id: string, kind: StoppedKind, title: string) =>
+    client.stopWatching(id, kind, title)
+  )
+  ipcMain.handle('watching:resume', (_event, id: string) => client.resumeWatching(id))
+  ipcMain.handle('watching:stopped', () => client.stoppedItems())
 
   ipcMain.handle('playback:open', (_event, itemId: string, options?: PlaybackOptions) =>
     client.playbackInfo(itemId, options)
