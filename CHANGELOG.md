@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0
+
+- New **Your shows** Home shelf: one card per started series with an episode
+  after the furthest watched one, whether that episode is playable, missing or
+  not aired yet. Cards say Next, Continue, Upcoming or Missing and keep the
+  series' own progress and unplayed count.
+- **Stop watching** a series or **Abandon watching** a movie without changing
+  watch history: a stopped series leaves Your shows, Continue watching, Next up
+  and Upcoming; an abandoned movie leaves Continue watching but keeps its resume
+  point. Manage Home lists both and restores them, and playing the item again
+  clears the stop. The list is local to the account and device.
+- Manage Home now has **Your shows order**, a precedence list of rules: has an
+  episode ready now, last watched episode, episode in progress, next episode
+  air date and title. Reorder rules with Up/Down and turn them on or off.
+- Missing and unaired episodes stay visible on series and season pages with
+  **Missing** / **Airs 4 Dec** badges; a new **Upcoming episodes** Home shelf
+  lists the nearest unaired episodes. Recently added rows no longer show
+  virtual placeholders.
+- Movie and series pages have **Fix match**, the remote-friendly Identify
+  dialog: search metadata providers by name, see provider artwork and the
+  current match, and apply the right title, metadata and images. Administrator
+  only, like Refresh metadata.
+
 ## 0.7.0
 
 - Episode cards now prefer the episode's own Jellyfin `Primary` image over the
