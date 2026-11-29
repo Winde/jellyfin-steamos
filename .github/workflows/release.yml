@@ -161,6 +161,21 @@ jobs:
 
       - run: npm ci
 
+      # The bundled mpv uses the host desktop stack at runtime, as any player
+      # does. Install it before the reuse/build check so a reused binary can
+      # answer --version; otherwise build.sh would rebuild unnecessarily.
+      - name: Install the runtime mpv expects
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libva2 libva-drm2 libva-x11-2 libvulkan1 \
+            libpulse0 libasound2t64 libfontconfig1 libfreetype6 \
+            libharfbuzz0b libfribidi0 libgnutls30t64 \
+            libx11-6 libxext6 libxcursor1 libxinerama1 libxi6 \
+            libxrandr2 libxss1 libxxf86vm1 libdrm2 libgbm1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libxkbcommon0 zlib1g
+
       # The AppImage ships mpv. Try the action cache first. On a tag run that
       # cache is usually tag-scoped, so fall back to the mpv binary already
       # inside the latest published AppImage. The source tarballs attached to
@@ -248,6 +263,12 @@ jobs:
               exit 0
             fi
           fi
+          if ! env -u LD_LIBRARY_PATH resources/mpv/mpv --version >/dev/null 2>&1; then
+            echo "Reused mpv does not run on this runner; running the full mpv build."
+            rm -rf resources/mpv/mpv resources/mpv/lib resources/mpv/version.txt
+            rm -rf squashfs-root "$dir"
+            exit 0
+          fi
           echo "Reused the mpv bundle from ${appimage}."
           rm -rf squashfs-root "$dir"
 
@@ -265,20 +286,6 @@ jobs:
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           test -f "release/Jellyfin-TV-${version}-x86_64.AppImage"
-
-      # The bundled mpv uses the host desktop stack at runtime, as any player
-      # does. ubuntu-latest has most of it but not VAAPI or the Vulkan loader.
-      - name: Install the runtime mpv expects
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libva2 libva-drm2 libva-x11-2 libvulkan1 \
-            libpulse0 libasound2t64 libfontconfig1 libfreetype6 \
-            libharfbuzz0b libfribidi0 libgnutls30t64 \
-            libx11-6 libxext6 libxcursor1 libxinerama1 libxi6 \
-            libxrandr2 libxss1 libxxf86vm1 libdrm2 libgbm1 \
-            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
-            libxkbcommon0 zlib1g
 
       - name: Check the AppImage carries a runnable mpv
         run: |
