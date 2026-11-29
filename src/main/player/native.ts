@@ -42,6 +42,15 @@ export interface NativeWindow {
   webContents: { send(channel: string, ...args: unknown[]): void }
 }
 
+/**
+ * The slice of Electron's powerSaveBlocker used here. Injected so the player
+ * can be tested without Electron, and so playback never depends on it.
+ */
+export interface PowerSaveBlocker {
+  start(type: 'prevent-display-sleep'): number
+  stop(id: number): void
+}
+
 export interface NativePlayerOptions {
   client: NativePlayerClient
   settings: { get(): Settings }
@@ -54,6 +63,7 @@ export interface NativePlayerOptions {
   scriptPath?: string | null
   now?: () => number
   findMpv?: () => Promise<MpvCommand | null>
+  powerSaveBlocker?: PowerSaveBlocker | null
 }
 
 export function normalizePrewarmMode(value: unknown): MpvPrewarm {
@@ -127,6 +137,7 @@ export class NativePlayer {
   private readonly scriptPath: string | null
   private readonly now: () => number
   private readonly discover: () => Promise<MpvCommand | null>
+  private readonly powerSaveBlocker: PowerSaveBlocker | null
 
   private command: MpvCommand | null = null
   private process: ChildProcess | null = null
@@ -165,6 +176,8 @@ export class NativePlayer {
   /** A held scrub seeks many times a second; report progress now and then. */
   private lastSeekReport = 0
   private uiReadyWaiters = new Set<() => void>()
+  /** Electron powerSaveBlocker id while a video is playing unpaused. */
+  private blockerId: number | null = null
 
   constructor(options: NativePlayerOptions) {
     this.client = options.client
@@ -178,6 +191,7 @@ export class NativePlayer {
     this.scriptPath = options.scriptPath ?? null
     this.now = options.now ?? Date.now
     this.discover = options.findMpv ?? findMpv
+    this.powerSaveBlocker = options.powerSaveBlocker ?? null
   }
 
   async status(): Promise<NativePlayerStatus> {
@@ -324,6 +338,7 @@ export class NativePlayer {
       }
       await ipc.command(['set_property', 'pause', false], 5000)
       this.paused = false
+      this.syncInhibit()
       if (this.phase !== 'playing') throw new Error('Playback ended before it started.')
       this.log('playing')
       this.startProgress()
@@ -362,6 +377,7 @@ export class NativePlayer {
   async dispose(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    this.setInhibited(false)
     this.clearProgress()
     this.loadWaiter?.reject(new Error('The native player is shutting down.'))
     this.loadWaiter = null
@@ -673,6 +689,7 @@ export class NativePlayer {
       case 'pause':
         if (typeof message.data === 'boolean') {
           this.paused = message.data
+          this.syncInhibit()
           this.reportNow()
         }
         break
@@ -790,6 +807,7 @@ export class NativePlayer {
     this.phase = 'closing'
     this.hidden = false
     this.paused = false
+    this.syncInhibit()
     this.data = null
     this.clearProgress()
     this.log(`closed (${failed ? 'failed' : 'ok'})`)
@@ -896,6 +914,34 @@ export class NativePlayer {
     }
     if (this.ipc) await this.ipc.command(['stop'], 1000).catch(() => {})
     this.phase = 'idle'
+  }
+
+  /** Only an unpaused video in the playing phase may keep the display awake. */
+  private syncInhibit(): void {
+    this.setInhibited(!this.disposed && this.phase === 'playing' && !this.paused)
+  }
+
+  private setInhibited(on: boolean): void {
+    if (on) {
+      if (this.blockerId !== null || !this.powerSaveBlocker) return
+      try {
+        this.blockerId = this.powerSaveBlocker.start('prevent-display-sleep')
+        this.log('screensaver inhibited')
+      } catch (error) {
+        // Playback matters more than the screensaver; keep going.
+        this.log(`screensaver inhibit failed: ${messageOf(error)}`)
+      }
+      return
+    }
+    if (this.blockerId === null) return
+    const id = this.blockerId
+    this.blockerId = null
+    try {
+      this.powerSaveBlocker?.stop(id)
+      this.log('screensaver released')
+    } catch (error) {
+      this.log(`screensaver release failed: ${messageOf(error)}`)
+    }
   }
 
   private clearProgress(): void {

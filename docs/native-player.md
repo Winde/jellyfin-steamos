@@ -251,6 +251,14 @@ That is intentional: native exists for the original file, not for HLS.
 - Terminal paths — `end-file`, mpv exit, IPC close, start failure after hiding
   — all route through one idempotent finish, so the window is restored and the
   stop report sent exactly once.
+- While a video is playing unpaused, main holds Electron's
+  `powerSaveBlocker` (`prevent-display-sleep`); pausing, stopping, a crash or
+  dispose releases it. mpv's own `--stop-screensaver` is not enough here: with
+  `--gpu-context=x11vk` it only uses the X11 screen saver extension, which
+  Wayland compositors ignore. Desktop X11 and Wayland sessions get Chromium's
+  native paths (XSS, idle-inhibit, or the freedesktop ScreenSaver D-Bus API).
+  Game Mode still needs a Deck check: gamescope currently exposes none of those
+  inhibit APIs.
 - Return does **not** bump the app's refresh key or clear Home/Detail caches.
   The previous route, scroll and focused element are kept.
 - A 350 ms input grace period after return ignores a held Back/B so it cannot

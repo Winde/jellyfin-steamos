@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, screen } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CalendarHiddenEntry, CalendarInterest, CalendarView } from '@shared/calendar'
@@ -114,7 +114,8 @@ export const nativePlayer = new NativePlayer({
   debug: process.env['JELLYFIN_DEBUG_NATIVE'] === '1',
   prewarmMode: normalizePrewarmMode(process.env['JELLYFIN_MPV_PREWARM']),
   minimizeWindow: process.env['JELLYFIN_MPV_WINDOW_MINIMIZED'] !== '0',
-  scriptPath: nativeScriptPath
+  scriptPath: nativeScriptPath,
+  powerSaveBlocker
 })
 
 const events = new JellyfinEvents({

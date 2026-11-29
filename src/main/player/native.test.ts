@@ -11,7 +11,8 @@ import {
   mpvErrorLine,
   normalizePrewarmMode,
   type NativePlayerClient,
-  type NativeWindow
+  type NativeWindow,
+  type PowerSaveBlocker
 } from './native'
 import type { MpvCommand } from './discover'
 
@@ -154,6 +155,84 @@ describe('native player state', () => {
     await idle.dispose()
     await idle.dispose()
     expect(stopPlayback).not.toHaveBeenCalled()
+  })
+
+  it('inhibits the screensaver only while playback is unpaused', async () => {
+    const { client } = fakeClient(playback)
+    let nextId = 1
+    const start = vi.fn(() => nextId++)
+    const stop = vi.fn(() => true)
+    const powerSaveBlocker: PowerSaveBlocker = { start, stop }
+    const service = new NativePlayer({
+      client,
+      settings: { get: () => settings },
+      getWindow: () => null,
+      socketDir: join(tmpdir(), 'jellyfin-native-test'),
+      findMpv: async () => command,
+      powerSaveBlocker
+    })
+    const internals = service as unknown as {
+      phase: 'idle' | 'starting' | 'playing' | 'closing'
+      data: PlaybackData | null
+      paused: boolean
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+      finish(failed: boolean, message?: string): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.paused = true
+
+    // Construction, prewarm and the initial paused state must not inhibit.
+    expect(start).not.toHaveBeenCalled()
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: true })
+    expect(start).not.toHaveBeenCalled()
+
+    // Playing takes exactly one blocker; repeated events do not stack.
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: false })
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: false })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledWith('prevent-display-sleep')
+
+    // Pause releases it, resume takes a new one.
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: true })
+    expect(stop).toHaveBeenCalledWith(1)
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: false })
+    expect(start).toHaveBeenCalledTimes(2)
+
+    // Closing during playback releases the second blocker; dispose is a no-op.
+    internals.finish(false)
+    expect(stop).toHaveBeenCalledTimes(2)
+    expect(stop).toHaveBeenLastCalledWith(2)
+    await service.dispose()
+    expect(stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases the screensaver blocker when disposed mid-playback', async () => {
+    const { client } = fakeClient(playback)
+    const start = vi.fn(() => 7)
+    const stop = vi.fn(() => true)
+    const service = new NativePlayer({
+      client,
+      settings: { get: () => settings },
+      getWindow: () => null,
+      socketDir: join(tmpdir(), 'jellyfin-native-test'),
+      findMpv: async () => command,
+      powerSaveBlocker: { start, stop }
+    })
+    const internals = service as unknown as {
+      phase: 'idle' | 'starting' | 'playing' | 'closing'
+      data: PlaybackData | null
+      paused: boolean
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.handleEvent({ event: 'property-change', name: 'pause', data: false })
+    expect(start).toHaveBeenCalledTimes(1)
+
+    await service.dispose()
+    expect(stop).toHaveBeenCalledWith(7)
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
   it('reports a non-refreshing stop and shows only after the UI is ready', async () => {
