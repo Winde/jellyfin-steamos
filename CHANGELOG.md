@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - Episode cards now prefer the episode's own Jellyfin `Primary` image over the
   series-level parent thumb. Episodes with a still image no longer all share the
