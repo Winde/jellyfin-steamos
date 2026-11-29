@@ -1,7 +1,9 @@
 name: CI
 
-# Every push and pull request: typecheck, unit tests and a production build.
-# Releases have their own tag-driven workflow; this one never publishes.
+# Every push to main and pull request: typecheck, unit tests and a production
+# build. Release commits are skipped because their tag-driven Release workflow
+# runs the same checks and then packages the AppImage; this workflow never
+# publishes.
 on:
   push:
     branches: [main]
@@ -20,17 +22,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Tags are needed to notice that this commit is a release.
+          fetch-depth: 0
+
+      - name: Detect a release commit
+        id: release
+        run: |
+          if git tag --points-at "$GITHUB_SHA" \
+            | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tagged=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-node@v7
+        if: steps.release.outputs.tagged != 'true'
         with:
           node-version: 22
           cache: npm
 
       - name: Check the installer
+        if: steps.release.outputs.tagged != 'true'
         run: bash -n packaging/install.sh
 
-      - run: npm ci
+      - if: steps.release.outputs.tagged != 'true'
+        run: npm ci
 
-      - run: npm run verify
+      - if: steps.release.outputs.tagged != 'true'
+        run: npm run verify
 
-      - run: npm run build
+      - if: steps.release.outputs.tagged != 'true'
+        run: npm run build
