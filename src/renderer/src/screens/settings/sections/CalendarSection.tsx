@@ -75,7 +75,7 @@ export function CalendarSection({
       setKey('')
       setNote(
         status.state === 'ready'
-          ? 'Key saved. Premieres refresh on the next calendar read.'
+          ? 'Key saved. The calendar refreshes on the next read.'
           : 'Key removed.'
       )
       await refresh()
@@ -129,10 +129,11 @@ export function CalendarSection({
           options={[
             { value: 'all', label: 'All releases' },
             { value: 'premieres', label: 'New series' },
-            { value: 'seasons', label: 'New seasons' }
+            { value: 'seasons', label: 'New seasons' },
+            { value: 'movies', label: 'Movies' }
           ]}
           onChange={(view) => patch({ view })}
-          hint="New series keeps S01E01. New seasons keeps S02+E01 from TVmaze and the shows in your library."
+          hint="New series keeps S01E01. New seasons keeps S02+E01 from TVmaze and the library. Movies shows US digital release dates from TMDb."
         />
 
         <ChoiceRow<CalendarWeekStart>
@@ -233,11 +234,12 @@ export function CalendarSection({
         </div>
       </SettingGroup>
 
-      <SettingGroup title="TMDb (optional)">
+      <SettingGroup title="TMDb">
         <p className="settings__hint">
-          TVmaze already supplies new-series premieres without a key. A TMDb key adds its catalog
-          and network filter, and is stored on this device with the same protection as the Jellyfin
-          token. It is never sent to the renderer or written to logs.
+          A TMDb key is optional for series and required for the Movies view. It adds the TMDb
+          catalogue, the network filter and US digital film dates. It is stored on this device with
+          the same protection as the Jellyfin token. It is never sent to the renderer or written to
+          logs.
         </p>
 
         <div className="settings-field">
@@ -287,6 +289,10 @@ export function CalendarSection({
           </div>
           {note ? <p className="settings__hint">{note}</p> : null}
         </div>
+
+        <p className="settings__hint">
+          This product uses the TMDb API but is not endorsed or certified by TMDb.
+        </p>
 
         <div className="settings-field">
           <p className="settings__label">Networks</p>
@@ -376,9 +382,9 @@ export function CalendarSection({
         </div>
       </SettingGroup>
 
-      <SettingGroup title="Hidden shows">
+      <SettingGroup title="Hidden titles">
         <p className="settings__hint">
-          Hidden from this account's calendar only. Nothing is marked watched, and the show stays in
+          Hidden from this account's calendar only. Nothing is marked watched, and the title stays in
           the library, Search and Favourites.
         </p>
         {hidden === null ? (
@@ -404,10 +410,10 @@ export function CalendarSection({
         )}
       </SettingGroup>
 
-      <SettingGroup title="Interested series">
+      <SettingGroup title="Interested titles">
         <p className="settings__hint">
-          New series you added from their sheet. These stay on Home → Upcoming even when the shelf
-          is set to My shows only.
+          Titles you added from their sheet. These stay on Home → Upcoming even when the shelf is set
+          to My shows only.
         </p>
         {interested === null ? (
           <p className="settings__hint">Loading…</p>

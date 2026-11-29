@@ -6,9 +6,9 @@ reference client, and implements Jellyfin's REST API playback and library model.
 
 A working movie/TV client: connect to a server, browse, search, play, resume,
 choose subtitles/audio/quality, favourite and mark watched. It also has a month
-calendar of releases: episodes from your library plus new-series premieres from
-TVmaze (no key), with optional TMDb discovery. An optional native mpv engine adds
-HDR direct play on SteamOS.
+calendar of releases: episodes from your library, new-series premieres from
+TVmaze (no key), and optional US digital film dates from TMDb. An optional native
+mpv engine adds HDR direct play on SteamOS.
 
 ## Run it
 

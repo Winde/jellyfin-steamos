@@ -3,13 +3,15 @@
 Status: implemented in the TV client. This is a client feature, not a Jellyfin
 API feature; the server only supplies item data.
 
-The calendar answers two questions:
+The calendar answers three questions:
 
 - **What is new?** Series premieres (S01E01) from TVmaze, with their network,
   without any API key.
 - **What is happening for the shows I have?** Episodes in the library, grouped
   into one card per show per day, with a clear state: *in library*, *missing*,
   *coming up*, *not in library*.
+- **What can I watch at home?** US digital release dates for films — rent, buy
+  or streaming — from TMDb, when a key is configured.
 
 The screen is a month grid with the selected day beside it. The Home shelf is a
 strip of days that have releases.
@@ -20,7 +22,7 @@ strip of days that have releases.
 |---|---|
 | Rail **Calendar** | Opens the month view. Hidden while the feature is off. |
 | Home shelf **Upcoming** | One card per day that has a release, one card per show on that day. No empty days. Managed in Settings → Home & menus → Shelves. |
-| Settings → Calendar | Master switch, default view, week start, TVmaze, TMDb key, networks, statuses, hidden shows, interested series, source state, clear cache. |
+| Settings → Calendar | Master switch, default view, week start, TVmaze, TMDb key, networks, statuses, hidden titles, interested titles, source state, clear cache. |
 
 **Off** hides the rail entry and the Home shelf, drops the route back to Home and
 stops calendar reads. Nothing is deleted: cached months stay for when it is
@@ -33,7 +35,7 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
 
 ```
 ┌ Calendar ─────────────────────────────────────────────────────────────┐
-│  NOV 2026 · All releases · 12 cards   ‹  Today  ›  All|New series  Filters│
+│  NOV 2026 · All releases · 12 cards   ‹  Today  ›  All|New series|Movies  Filters│
 │  MON   TUE   WED   THU   FRI   SAT   SUN      TODAY · SUN 29 NOV   1 show│
 │  ┌───┬───┬───┬───┬───┬───┬───┐              ┌───────────────────────┐│
 │  │   │   │   │   │   │   │ 1 │              │ [art] Demo Series     ││
@@ -50,21 +52,26 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
 ```
 
 - **Month grid**: seven columns, one cell per day. A cell shows the day number,
-  the number of shows, and up to three tiny posters. Empty days are muted, not
+  the number of releases, and up to three tiny posters. Empty days are muted, not
   hidden: the month still reads as a calendar.
-- **Selected day**: a side panel with one card per show. A single show gets a
+- **Selected day**: a side panel with one card per title. A single release gets a
   full card; two or three use two columns; more continue as a three-column grid.
-  Every show is rendered and the panel scrolls; there is no "+N more" on this
-  side. Each card carries the poster, title, "2 episodes" / "New series", the
-  network, and the status pill. A show with several episodes that day is one
-  card, never one card per episode.
+  Every release is rendered and the panel scrolls; there is no "+N more" on this
+  side. Each card carries the poster, title, "2 episodes" / "New series" /
+  "Digital release", the network or service, and the status pill. A show with
+  several episodes that day is one card, never one card per episode.
 - Focusing a day updates the side panel immediately. Pressing A on a day moves
   focus into that panel.
+- The first paint is a skeleton of the month grid and the selected-day panel. A
+  reload of the same month (settings, filters, a manual refresh) keeps the cards
+  on screen with an **Updating…** note; paging or switching view loads the new
+  range behind the same shell.
 - Changing month, view, filters or the Home shelf setting never moves focus away
   from the control that was used.
 - **All** shows every release; **New series** keeps only S01E01 premieres;
-  **New seasons** keeps S02+E01 from TVmaze and from the shows in the library.
-  The view is a device default in Settings and a switch on the screen.
+  **New seasons** keeps S02+E01 from TVmaze and from the shows in the library;
+  **Movies** shows US digital release dates for films — rent, buy or streaming —
+  from TMDb. The view is a device default in Settings and a switch on the screen.
 - **Filters** opens an inline status panel (in library, missing, coming up, not
   in library) plus each source's state. At least one status stays selected.
 - `‹` / `Today` / `›` page one month. Shoulder buttons (LB/RB) page too, as do
@@ -77,14 +84,14 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
 |---|---|
 | Episode with a file or a virtual placeholder | Episode page (Play only when a file exists) |
 | A day card for a show with several episodes, or a premiere | Series page |
-| Title outside the library | Detail sheet: poster, network, date, status, **Add to Upcoming**, **Hide this show**, Close |
+| Title outside the library, or a film | Detail sheet: poster, network or digital date, status, **Add to Upcoming**, **Hide this title**, Close |
 
-`Hide this show` is local and reversible in Settings → Calendar → Hidden shows.
+`Hide this title` is local and reversible in Settings → Calendar → Hidden titles.
 It never marks anything watched. **Add to Upcoming** is local too: it marks the
-show as followed and puts its release on Home even when the shelf is set to
-"My shows only". Followed shows carry a ★ in the month cell, the selected-day
+title as followed and puts its release on Home even when the shelf is set to
+"My shows only". Followed titles carry a ★ in the month cell, the selected-day
 card and the Home day card, and appear in Settings → Calendar → Interested
-series with a Remove action.
+titles with a Remove action.
 
 ## 3. Sources
 
@@ -124,7 +131,12 @@ is not in TVmaze's answer. The library and optional TMDb cover past months.
 
 ### 3.3 TMDb (optional)
 
-When a key is present, one discover call per selected network for the month:
+The same key covers series premieres and movie digital dates. It is optional and
+stored in `secrets.bin` with the same protection as the Jellyfin token. It never
+enters `settings.json`, the renderer or logs. Both an API key and a v4 read token
+are accepted.
+
+**Series premieres.** One discover call per selected network for the month:
 
 ```
 GET https://api.themoviedb.org/3/discover/tv
@@ -132,14 +144,34 @@ GET https://api.themoviedb.org/3/discover/tv
     &sort_by=popularity.desc&include_null_first_air_dates=false&language=en-US&page=1
 ```
 
-It adds TMDb-only catalog entries and the network filter. The key is optional and
-stored in `secrets.bin` with the same protection as the Jellyfin token. It never
-enters `settings.json`, the renderer or logs. Both an API key and a v4 read token
-are accepted.
+It adds TMDb-only catalog entries and the network filter. TMDb returns at most 20
+titles per network per page; this feature asks for one page. A premiere outside
+that top 20 for its network can be missing from TMDb, but TVmaze does not have
+that ranking cap.
 
-TMDb returns at most 20 titles per network per page; this feature asks for one
-page. A premiere outside that top 20 for its network can be missing from TMDb,
-but TVmaze does not have that ranking cap.
+**Movie digital dates.** The movie source is US-only:
+
+```
+GET https://api.themoviedb.org/3/discover/movie
+    ?with_release_type=4&region=US&release_date.gte=<month start>&release_date.lte=<month end>
+    &sort_by=popularity.desc&language=en-US&page=1..3
+GET https://api.themoviedb.org/3/movie/<id>/release_dates
+```
+
+Discover supplies up to 60 candidates per month (three pages) sorted by
+popularity. The date on a discover row is the film's primary release date, not
+necessarily the Digital one, so every candidate is checked against its own
+release dates; only the first US type-4 date becomes a card. That drops
+theatrical-only entries and films that were rentable earlier, and a later
+digital re-release or streaming pickup does not bring a film back into the
+calendar. Per-film release dates are cached for a week; the discover pages for
+six hours.
+
+The card says **Digital release** and carries the date, not a streaming service.
+TMDb's type 4 is the first legal at-home date, which can be rental, purchase or
+streaming; it is not the later "included with Netflix" date. TMDb does not
+publish a reliable future service for that date. Without a key, the Movies view
+is empty and the source row is Off.
 
 ## 4. Matching and deduplication
 
@@ -149,12 +181,15 @@ strong ids first:
 ```
 show:    tmdb > tvdb > imdb > exact title (only when unique)
 episode: <show> + s<season>e<episode>
+film:    tmdb id, one card per film per day
 special: excluded (season 0)
 ```
 
 - The library's `ProviderIds`, TVmaze's `externals` and TMDb's numeric id are
   joined. When a source matches a library series, the event is bound to that
   series and hidden/stopped filters apply to both.
+- Films are kept out of the series merge entirely. A film and a series with the
+  same title are never one card; a film keeps `unit: 'movie'` and its TMDb id.
 - The same episode from TVmaze and TMDb is one event. A show with two episodes
   on one day is one card with `episodeCount = 2`. Two days are two cards.
 - The library wins its fields: status, air date, artwork, progress. TVmaze fills
@@ -185,6 +220,10 @@ Computed on every read; nothing is written to Jellyfin.
 are separate indicators. A stopped series is hidden with the same local signal
 as *Your shows*.
 
+Films are `upcoming` before their digital date and `outside` after it. They are
+not bound to a library film: a film already in the library is playable today, so
+the card is about its digital release, not about ownership.
+
 ## 6. Home: Upcoming
 
 - One card per day that has at least one release. Days with nothing are not
@@ -193,10 +232,13 @@ as *Your shows*.
   when **Settings → Calendar → Home shelf → My shows + new series** is selected,
   **or** when they were added with **Add to Upcoming** from their sheet. The
   calendar's New series view is unaffected.
-- The count is **shows**, not episodes: two episodes of one show on a day is
-  "1 show".
+- The count is **releases**, not episodes: two episodes of one show on a day is
+  "1 release".
 - Up to two distinct posters per card. A repeat of the same show does not fill
   both slots.
+- A film has no library series, so it appears on Home only when followed with
+  **Add to Upcoming**. The My shows + new series switch is about series; it does
+  not add every film.
 - The digest covers 28 days ahead and stops after 14 day cards. It reads cached
   months only and is budgeted at **250 ms** inside `JellyfinClient.home()`. A
   missing month starts a background refresh and returns no row for that paint;
@@ -210,7 +252,7 @@ as *Your shows*.
 ```ts
 interface CalendarSettings {
   enabled: boolean            // default true
-  view: 'all' | 'premieres' | 'seasons'   // default 'all'
+  view: 'all' | 'premieres' | 'seasons' | 'movies'   // default 'all'
   weekStart: 'monday' | 'sunday'
   networks: string[]          // network names; empty = all
   statuses: CalendarStatus[]  // visible statuses; empty = all
@@ -219,13 +261,13 @@ interface CalendarSettings {
 }
 ```
 
-Hidden shows are per account and stored in `calendar-hidden.json`:
+Hidden titles are per account and stored in `calendar-hidden.json`:
 
 ```json
 { "version": 1, "accounts": { "<serverId>:<userId>": [{ "id": "…", "title": "…" }] } }
 ```
 
-Interested series are per account too, in `calendar-interest.json`:
+Interested titles are per account too, in `calendar-interest.json`:
 
 ```json
 { "version": 1, "accounts": { "<serverId>:<userId>": [{ "id": "tmdb:9001", "title": "The Far Shore", "ids": { "tmdb": "9001" } }] } }
@@ -243,6 +285,8 @@ with **Add to Upcoming** stays visible even if its network is filtered out.
 | Merged events, one entry per month | 5 min | `calendar-cache.json`, per `serverId:userId` | Up to 12 months, oldest evicted |
 | TVmaze full schedule | 6 h | — | One request per session window |
 | TMDb per network/month | 6 h | — | Refetched after restart |
+| TMDb movie discover pages/month | 6 h | — | Up to 3 pages, popularity order |
+| TMDb per-film release dates | 7 days | — | US type-4 dates, region-keyed |
 
 - Atomic writes, mode `0600`, account-scoped, cleared on sign-out.
 - `content:changed` clears all months.
@@ -255,7 +299,7 @@ with **Add to Upcoming** stays visible even if its network is filtered out.
 ```ts
 interface JellyfinApi {
   calendar: {
-    feed(range: { from: string; to: string; view: 'all' | 'premieres' }): Promise<CalendarFeed>
+    feed(range: { from: string; to: string; view: 'all' | 'premieres' | 'seasons' | 'movies' }): Promise<CalendarFeed>
     digest(): Promise<CalendarDigest | null>
     sources(): Promise<SourceStatus[]>
     hidden(): Promise<CalendarHiddenEntry[]>
@@ -284,7 +328,7 @@ interface JellyfinApi {
 | Month orchestration, cache, digest | `src/main/calendar/service.ts` |
 | Library mapping, IDs | `src/main/calendar/library.ts` |
 | TVmaze premieres | `src/main/calendar/tvmaze.ts` |
-| Optional TMDb premieres | `src/main/calendar/tmdb.ts` |
+| Optional TMDb premieres and movie digital dates | `src/main/calendar/tmdb.ts` |
 | Identity merge and field precedence | `src/main/calendar/merge.ts` |
 | One card per show per day | `src/main/calendar/group.ts` |
 | Per-month cache, hidden list | `src/main/calendar/{cache,hidden,interest}.ts` |
@@ -305,16 +349,22 @@ interface JellyfinApi {
   (`number === 1`) it has scheduled, so an external show's S02E01 appears too.
   TMDb discover only knows a show's first air date; it adds new series, not new
   seasons.
+- **Movie dates are US digital dates.** The Movies view, and films in All, is
+  US-only and uses TMDb release type 4 — the first legal at-home date, which may
+  be rental, purchase or streaming. It is not the later subscription date and
+  names no service. A film outside the top 60 by popularity for the month can be
+  missing. A TMDb key is required; the series key is reused.
 - **Home window.** Upcoming covers 28 days. A followed show outside that window
   appears when its date enters it; the calendar and its ★ show it now.
-- **TMDb cap.** One discover page per network; 20 titles.
+- **TMDb caps.** One discover page per network for series (20 titles); up to
+  three pages per month for films (60 candidates before release-date filtering).
 - **Library matching cap.** 2,000 series with provider ids.
 - **No Simkl or Trakt adapter yet.** They would add monthly archives and
   premiere calendars; the merge layer is already source-agnostic.
 - **Anime absolute numbering is not mixed with TV season/episode.** Anime is out
   of scope for this calendar for now.
 - **No request action** until the Seerr provider ships.
-- **Month paging** is limited to −3/+6 from the current month.
+- **Month paging** is limited to −3/+12 from the current month.
 - **Attribution.** TVmaze data is CC BY-SA and must be credited; TMDb requires
   its own notice. Both are shown in About and listed here.
 
@@ -322,21 +372,23 @@ interface JellyfinApi {
 
 - `src/shared/day.test.ts` — day arithmetic, month grids, month keys, ranges.
 - `src/main/calendar/group.test.ts` — one card per show per day, premieres only,
-  later-season starts, duplicate premieres, status priority, specials.
+  later-season starts, duplicate premieres, status priority, specials, and films
+  kept separate from series.
 - `src/main/calendar/merge.test.ts` — one event across two sources, library
   binding, conflicting ids kept apart, date precedence, library-only dates.
 - `src/main/calendar/service.test.ts` — per-month grouping, sparse days, status
   filters, hidden/stopped, sparse digest, month cache reuse, TVmaze keyless
-  premieres, TMDb failure isolation, and an interested show joining Home while
-  the shelf stays "My shows only".
-- `src/renderer/src/calendar/DayPanel.test.tsx` — all shows rendered with no
+  premieres, TMDb failure isolation, an interested show joining Home while the
+  shelf stays "My shows only", and a film on its first digital date with
+  theatrical-only and re-release dates dropped.
+- `src/renderer/src/calendar/DayPanel.test.tsx` — all releases rendered with no
   "+N more", and the one/two/three-card scaling.
 - `src/renderer/src/screens/Calendar.test.tsx` — current month fetch, one card
-  per show, New series refetch, bumper month paging, pager/menu focus, no
-  released strip.
+  per show, New series refetch, Movies tab and film sheet, bumper month paging,
+  pager/menu focus, no released strip.
 
 ## 12. Attribution
 
 - Premiere data from [TVmaze](https://www.tvmaze.com/) is used under CC BY-SA.
-- Optional premiere data from TMDb: this product uses the TMDb API but is not
-  endorsed or certified by TMDb.
+- Optional series and movie data from TMDb: this product uses the TMDb API but
+  is not endorsed or certified by TMDb.

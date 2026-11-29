@@ -86,8 +86,8 @@ export function AboutSection({
         here.
       </p>
       <p className="settings__hint">
-        The optional calendar premieres use TVmaze (data under CC BY-SA) and TMDb. This product uses
-        the TMDb API but is not endorsed or certified by TMDb.
+        The optional calendar series and film dates use TVmaze (data under CC BY-SA) and TMDb. This
+        product uses the TMDb API but is not endorsed or certified by TMDb.
       </p>
 
       <Disclosure label="Build details">

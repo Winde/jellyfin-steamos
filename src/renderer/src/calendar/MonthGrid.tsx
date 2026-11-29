@@ -2,7 +2,7 @@ import type { CalendarEvent, CalendarWeekStart } from '@shared/calendar'
 import { monthGrid } from '@shared/day'
 import { dayMonth, isToday } from './dates'
 
-const WEEKDAYS: Record<CalendarWeekStart, string[]> = {
+export const WEEKDAYS: Record<CalendarWeekStart, string[]> = {
   monday: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
   sunday: ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 }
@@ -61,7 +61,9 @@ export function MonthGrid({
               title={events.map((event) => event.title).join(', ') || undefined}
               onFocus={() => onFocusDay(day)}
               onClick={() => onOpenDay(day)}
-              aria-label={`${dayMonth(day)}, ${events.length === 1 ? '1 show' : `${events.length} shows`}${following ? ', following' : ''}`}
+              aria-label={`${dayMonth(day)}, ${
+                events.length === 1 ? '1 release' : `${events.length} releases`
+              }${following ? ', following' : ''}`}
             >
               <span className="month-cell__head">
                 <span className="month-cell__num">{Number(day.slice(8))}</span>

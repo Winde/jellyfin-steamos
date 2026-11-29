@@ -141,9 +141,11 @@ export class CalendarService {
       },
       {
         id: 'tmdb',
-        label: 'TMDb premieres',
+        label: 'TMDb',
         state: this.hasTmdb() ? 'ready' : 'off',
-        detail: this.hasTmdb() ? null : 'Optional: add a key for TMDb-only premieres.'
+        detail: this.hasTmdb()
+          ? null
+          : 'Optional: add a key for premieres and movie digital dates.'
       }
     ]
   }
@@ -222,13 +224,15 @@ export class CalendarService {
         this.visibleEvents(scope, settings, month.events)
       ).filter((event) => event.day === day)
       if (!events.length) continue
-      const grouped = groupByShowPerDay(events, 'all').filter(
-        (event) =>
+      const grouped = groupByShowPerDay(events, 'all').filter((event) => {
+        if (event.unit === 'movie') return Boolean(event.interested)
+        return (
           settings.calendar.homePremieres ||
           Boolean(event.interested) ||
           Boolean(event.seriesId) ||
           event.sources.includes('library')
-      )
+        )
+      })
       if (!grouped.length) continue
       const ordered = [...grouped].sort(
         (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
@@ -299,7 +303,7 @@ export class CalendarService {
     return (
       this.defaultSources(settings).find((source) => source.id === 'tmdb') ?? {
         id: 'tmdb',
-        label: 'TMDb premieres',
+        label: 'TMDb',
         state: 'off',
         detail: null
       }
@@ -336,7 +340,13 @@ export class CalendarService {
       if (event.seriesId && stopped.has(event.seriesId)) return false
       // The network filter applies to titles outside the library. An explicit
       // "Add to Upcoming" overrides it, and your own episodes always stay.
-      if (networks.size && !event.sources.includes('library') && !event.interested) {
+      // Films have no network, so the filter never hides them.
+      if (
+        networks.size &&
+        event.unit !== 'movie' &&
+        !event.sources.includes('library') &&
+        !event.interested
+      ) {
         const name = event.service?.name?.toLowerCase()
         if (!name || !networks.has(name)) return false
       }
@@ -474,25 +484,37 @@ export class CalendarService {
       })
     }
 
+    let movieEvents: CalendarEvent[] = []
     if (tmdbKey) {
-      const result = await this.tmdb.premieres({ from, to }, tmdbKey)
-      external.push(...result.events)
+      const [premieres, movies] = await Promise.all([
+        this.tmdb.premieres({ from, to }, tmdbKey),
+        this.tmdb.movies({ from, to }, tmdbKey, today, 'US')
+      ])
+      external.push(...premieres.events)
+      movieEvents = movies.events
+      const failed = premieres.failed || movies.failed
+      const detail = premieres.detail ?? movies.detail ?? null
       sources.push({
         id: 'tmdb',
-        label: 'TMDb premieres',
-        state: result.failed ? 'error' : 'ready',
-        detail: result.failed ? result.detail : null
+        label: 'TMDb',
+        state: failed ? 'error' : 'ready',
+        detail: failed
+          ? detail
+          : `${premieres.events.length} premieres · ${movies.events.length} digital`
       })
     } else {
       sources.push({
         id: 'tmdb',
-        label: 'TMDb premieres',
+        label: 'TMDb',
         state: 'off',
-        detail: 'Optional: add a key for TMDb-only premieres.'
+        detail: 'Optional: add a key for premieres and movie digital dates.'
       })
     }
 
-    const events = mergeCalendarEvents(libraryEvents, external, series, today)
+    const events = [
+      ...mergeCalendarEvents(libraryEvents, external, series, today),
+      ...movieEvents
+    ]
     const month: CalendarMonth = { events, sources, savedAt: Date.now() }
     this.options.store.saveMonth(scope, key, month)
     return month

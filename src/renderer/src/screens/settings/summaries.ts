@@ -52,15 +52,17 @@ export function homeSummary(settings: Settings, libraries: LibraryView[] | null)
   return `${shelves} · ${countLabel(rail, 'library', 'libraries')} in rail`
 }
 
+const CALENDAR_VIEW_LABELS: Record<Settings['calendar']['view'], string> = {
+  all: 'All releases',
+  premieres: 'New series',
+  seasons: 'New seasons',
+  movies: 'Movies'
+}
+
 export function calendarSummary(settings: Settings): string {
   const calendar = settings.calendar
   if (!calendar.enabled) return 'Off'
-  const view =
-    calendar.view === 'premieres'
-      ? 'New series'
-      : calendar.view === 'seasons'
-        ? 'New seasons'
-        : 'All releases'
+  const view = CALENDAR_VIEW_LABELS[calendar.view]
   const week = calendar.weekStart === 'sunday' ? 'Sunday' : 'Monday'
   return `${view} · ${week} start`
 }

@@ -20,7 +20,7 @@ function DayCard({
   onSelect: (day: string) => void
 }): React.JSX.Element {
   const art = images.filter((image): image is string => Boolean(image)).slice(0, 2)
-  const countLabel = count === 1 ? '1 show' : `${count} shows`
+  const countLabel = count === 1 ? '1 release' : `${count} releases`
   const followLabel = following ? ` · ${following} followed` : ''
   return (
     <button

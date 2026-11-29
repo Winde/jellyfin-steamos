@@ -64,6 +64,13 @@ function fakeSecrets(initial: string | null = null): {
   }
 }
 
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' }
+  })
+}
+
 let directory = ''
 let store: CalendarStore
 let hidden: CalendarHiddenStore
@@ -147,8 +154,7 @@ function service(
   secrets = fakeSecrets(null),
   fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>,
   stopped: ReadonlySet<string> = new Set()
-): CalendarService {
-  return new CalendarService({
+): CalendarService {  return new CalendarService({
     library,
     settings: { get: () => settings },
     store,
@@ -321,6 +327,117 @@ describe('calendar service', () => {
       episode: 1,
       isPremiere: false
     })
+  })
+
+  it('shows a film only on its first US digital date and does not repeat re-releases', async () => {
+    const instance = service(
+      baseSettings(),
+      fakeSecrets('key'),
+      async (input: string) => {
+        if (input.includes('tvmaze.com')) return json([])
+        if (input.includes('/discover/movie')) {
+          return json({
+            total_pages: 1,
+            results: [
+              {
+                id: 501,
+                title: 'The Glass Tide',
+                release_date: '2026-10-20',
+                poster_path: '/glass.jpg',
+                overview: 'A film about a tide.'
+              },
+              {
+                id: 502,
+                title: 'Only in Cinemas',
+                release_date: '2026-11-18',
+                poster_path: '/cinema.jpg',
+                overview: ''
+              },
+              {
+                id: 503,
+                title: 'The Winter Line',
+                release_date: '2026-11-16',
+                poster_path: '/winter.jpg',
+                overview: 'A first digital release.'
+              }
+            ]
+          })
+        }
+        if (input.includes('/movie/501/release_dates')) {
+          return json({
+            results: [
+              {
+                iso_3166_1: 'US',
+                release_dates: [
+                  { release_date: '2026-10-20T00:00:00.000Z', type: 4 },
+                  { release_date: '2026-11-21T00:00:00.000Z', type: 4 }
+                ]
+              }
+            ]
+          })
+        }
+        if (input.includes('/movie/502/release_dates')) {
+          return json({
+            results: [
+              {
+                iso_3166_1: 'US',
+                release_dates: [{ release_date: '2026-11-18T00:00:00.000Z', type: 3 }]
+              }
+            ]
+          })
+        }
+        if (input.includes('/movie/503/release_dates')) {
+          return json({
+            results: [
+              {
+                iso_3166_1: 'US',
+                release_dates: [{ release_date: '2026-11-16T00:00:00.000Z', type: 4 }]
+              }
+            ]
+          })
+        }
+        if (input.includes('/discover/tv')) return json({ results: [] })
+        return json({ results: [] })
+      }
+    )
+
+    const feed = await instance.feed({ ...MONTH, view: 'movies' })
+    const events = feed.days.flatMap((day) => day.events)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      title: 'The Winter Line',
+      day: '2026-11-16',
+      subtitle: 'Digital release',
+      unit: 'movie',
+      status: 'upcoming'
+    })
+    expect(events.some((event) => event.title === 'The Glass Tide')).toBe(false)
+
+    // The earlier digital date is still the film's date in its own month.
+    const october = await instance.feed({
+      from: '2026-10-01',
+      to: '2026-10-31',
+      view: 'movies'
+    })
+    const octoberEvents = october.days.flatMap((day) => day.events)
+    expect(octoberEvents).toEqual([
+      expect.objectContaining({ title: 'The Glass Tide', day: '2026-10-20' })
+    ])
+
+    expect((await instance.digest())?.days.some((day) => day.day === '2026-11-16')).toBe(false)
+    instance.setInterest(
+      { id: 'movie:503', title: 'The Winter Line', ids: { tmdb: '503' } },
+      true
+    )
+    expect((await instance.digest())?.days.some((day) => day.day === '2026-11-16')).toBe(true)
+
+    const all = await instance.feed({ ...MONTH, view: 'all' })
+    expect(all.days.flatMap((day) => day.events).some((event) => event.unit === 'movie')).toBe(true)
+
+    const premieres = await instance.feed({ ...MONTH, view: 'premieres' })
+    expect(
+      premieres.days.flatMap((day) => day.events).some((event) => event.unit === 'movie')
+    ).toBe(false)
   })
 
   it('records a TMDb failure without losing library events', async () => {

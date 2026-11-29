@@ -57,8 +57,9 @@ export function EventSheet({
             <p className={`cal-pill is-${event.status}`}>{statusText(event)}</p>
             {event.note ? <p className="event-sheet__note">{event.note}</p> : null}
             <p className="event-sheet__hint">
-              This title is not in the library, so there is nothing to play yet. Add it to Upcoming
-              to follow its releases on Home.
+              {event.unit === 'movie'
+                ? 'This film is not in the library. Add it to Upcoming to keep its digital release on Home.'
+                : 'This title is not in the library, so there is nothing to play yet. Add it to Upcoming to follow its releases on Home.'}
             </p>
             <div className="dialog__actions" data-focus-row>
               {event.seriesId || event.itemId ? (
@@ -103,7 +104,7 @@ export function EventSheet({
                 tabIndex={-1}
                 onClick={() => onHide(event)}
               >
-                Hide this show
+                Hide this title
               </button>
             </div>
           </div>

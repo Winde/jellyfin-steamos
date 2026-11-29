@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarEvent, CalendarFeed } from '@shared/calendar'
 import { defaultCalendarSettings } from '@shared/calendar'
@@ -46,8 +46,29 @@ const farShore: CalendarEvent = {
   isPremiere: true
 }
 
+const movie: CalendarEvent = {
+  id: 'tmdb:movie:501:soon',
+  showId: 'movie:501',
+  ids: { tmdb: '501' },
+  unit: 'movie',
+  title: 'The Glass Tide',
+  subtitle: 'Digital release',
+  image: null,
+  poster: null,
+  day: addDays(TODAY, 3),
+  status: 'upcoming',
+  sources: ['tmdb']
+}
+
 function feed(view: CalendarFeed['view']): CalendarFeed {
-  const events = view === 'premieres' ? [farShore] : [ashfall, farShore]
+  const events =
+    view === 'movies'
+      ? [movie]
+      : view === 'premieres'
+        ? [farShore]
+        : view === 'seasons'
+          ? []
+          : [ashfall, farShore, movie]
   const days = new Map<string, CalendarEvent[]>()
   for (const event of events) {
     const list = days.get(event.day) ?? []
@@ -62,7 +83,7 @@ function feed(view: CalendarFeed['view']): CalendarFeed {
     sources: [
       { id: 'library', label: 'Jellyfin library', state: 'ready', detail: null },
       { id: 'tvmaze', label: 'TVmaze premieres', state: 'ready', detail: null },
-      { id: 'tmdb', label: 'TMDb premieres', state: 'off', detail: null }
+      { id: 'tmdb', label: 'TMDb', state: 'ready', detail: null }
     ],
     generatedAt: new Date().toISOString(),
     stale: false
@@ -87,7 +108,10 @@ function settings(): Settings {
   }
 }
 
-function mount() {
+function mount(
+  feedImpl: (range: { from: string; to: string; view: CalendarFeed['view'] }) => Promise<CalendarFeed> =
+    async (range) => feed(range.view)
+) {
   const onOpen = vi.fn((_card: Card) => undefined)
   const onShowEvent = vi.fn((_event: CalendarEvent) => undefined)
   const set = vi.fn(async (next: Partial<Settings>) => ({ ...settings(), ...next }))
@@ -97,7 +121,7 @@ function mount() {
     calendar: {
       feed: async (range: { from: string; to: string; view: CalendarFeed['view'] }) => {
         calls.push(range)
-        return feed(range.view)
+        return feedImpl(range)
       },
       digest: async () => null,
       sources: async () => feed('all').sources,
@@ -125,6 +149,50 @@ afterEach(() => {
 })
 
 describe('Calendar month screen', () => {
+  it('shows a skeleton instead of a spinner while the first month loads', async () => {
+    let release = (): void => undefined
+    mount(
+      (range) =>
+        new Promise<CalendarFeed>((resolve) => {
+          release = () => resolve(feed(range.view))
+        })
+    )
+
+    expect(document.querySelector('.month--skeleton')).toBeTruthy()
+    expect(document.querySelector('.cal-side--skeleton')).toBeTruthy()
+    expect(screen.queryByText('Loading the calendar')).toBeNull()
+    expect(screen.getByText('Calendar')).toBeTruthy()
+
+    await act(async () => {
+      release()
+    })
+
+    expect(document.querySelector('.month--skeleton')).toBeNull()
+    expect(document.querySelector(`[data-day="${TODAY}"]`)).toBeTruthy()
+  })
+
+  it('keeps the loaded month on screen while it refreshes', async () => {
+    let call = 0
+    let release = (): void => undefined
+    const { onOpen, onShowEvent, rerender } = mount((range) => {
+      call += 1
+      if (call === 1) return Promise.resolve(feed(range.view))
+      return new Promise<CalendarFeed>((resolve) => {
+        release = () => resolve(feed(range.view))
+      })
+    })
+
+    await screen.findAllByRole('button', { name: /Ashfall/ })
+    rerender(<Calendar onOpen={onOpen} onShowEvent={onShowEvent} refreshKey={1} />)
+
+    expect(await screen.findByText('Updating…')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /Ashfall/ }).length).toBeGreaterThan(0)
+
+    await act(async () => {
+      release()
+    })
+  })
+
   it('opens on the current month and fetches that month', async () => {
     const { calls } = mount()
     expect(await screen.findByText(new RegExp(`${MONTH_LABEL}\\b`))).toBeTruthy()
@@ -215,6 +283,21 @@ describe('Calendar month screen', () => {
     const card = await screen.findByRole('button', { name: /The Far Shore/ })
     expect(card).toBeTruthy()
     expect(onShowEvent).not.toHaveBeenCalled()
+  })
+
+  it('switches to the Movies view, refetches and opens a film sheet', async () => {
+    const { set, calls, onShowEvent } = mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Movies' }))
+    await waitFor(() =>
+      expect(set).toHaveBeenCalledWith({
+        calendar: expect.objectContaining({ view: 'movies' })
+      })
+    )
+    await waitFor(() => expect(calls.some((call) => call.view === 'movies')).toBe(true))
+    const card = await screen.findByRole('button', { name: /The Glass Tide/ })
+    fireEvent.click(card)
+    expect(onShowEvent).toHaveBeenCalledWith(expect.objectContaining({ unit: 'movie' }))
+    expect(screen.getByText(/This product uses the TMDb API/)).toBeTruthy()
   })
 
   it('has no released strip or week columns', async () => {

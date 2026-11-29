@@ -81,7 +81,7 @@ export function DayPanel({
           {dayLabel(day)}
         </h2>
         <span className="cal-side__count">
-          {count ? (count === 1 ? '1 show' : `${count} shows`) : 'Nothing'}
+          {count ? (count === 1 ? '1 release' : `${count} releases`) : 'Nothing'}
         </span>
       </div>
 

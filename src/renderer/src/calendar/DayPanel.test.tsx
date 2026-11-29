@@ -23,22 +23,22 @@ afterEach(() => {
 })
 
 describe('selected day panel', () => {
-  it('renders every show, with no "+N more"', () => {
+  it('renders every release, with no "+N more"', () => {
     const events = Array.from({ length: 8 }, (_, index) => event(index + 1))
     render(<DayPanel day="2026-12-01" events={events} onSelect={vi.fn()} />)
     const cards = screen.getAllByRole('button')
     expect(cards).toHaveLength(8)
     expect(screen.queryByText(/more/)).toBeNull()
-    expect(screen.getByText('8 shows')).toBeTruthy()
+    expect(screen.getByText('8 releases')).toBeTruthy()
   })
 
-  it('uses one full card for a single show', () => {
+  it('uses one full card for a single release', () => {
     render(<DayPanel day="2026-12-01" events={[event(1)]} onSelect={vi.fn()} />)
     expect(document.querySelectorAll('.day-event--hero')).toHaveLength(1)
-    expect(screen.getByText('1 show')).toBeTruthy()
+    expect(screen.getByText('1 release')).toBeTruthy()
   })
 
-  it('uses the medium grid for two or three shows', () => {
+  it('uses the medium grid for two or three releases', () => {
     const { rerender } = render(
       <DayPanel day="2026-12-01" events={[event(1), event(2)]} onSelect={vi.fn()} />
     )

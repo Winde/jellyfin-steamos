@@ -14,9 +14,10 @@ import {
   monthStart
 } from '@shared/day'
 import type { Card, Settings } from '@shared/types'
-import { DelayedSpinner, ErrorNote } from '../components/ui'
+import { ErrorNote } from '../components/ui'
 import { RefreshNote } from '../components/RefreshNote'
 import { eventCard } from '../calendar/card'
+import { DayPanelSkeleton, MonthSkeleton } from '../calendar/CalendarSkeleton'
 import { DayPanel } from '../calendar/DayPanel'
 import { FilterPanel } from '../calendar/FilterPanel'
 import { MonthGrid } from '../calendar/MonthGrid'
@@ -27,6 +28,32 @@ import { focusFirst, setFocused } from '../nav/focus'
 
 const MONTHS_BACK = 3
 const MONTHS_FORWARD = 12
+
+const VIEW_LABELS: Record<CalendarView, string> = {
+  all: 'All releases',
+  premieres: 'New series',
+  seasons: 'New seasons',
+  movies: 'Movies'
+}
+
+const EMPTY_STATE: Record<CalendarView, { title: string; hint: string }> = {
+  all: {
+    title: 'No releases this month.',
+    hint: 'New episodes of your shows appear here once Jellyfin knows their air dates. '
+  },
+  premieres: {
+    title: 'No series premieres in this month.',
+    hint: 'TVmaze lists upcoming premieres; already-aired ones come from the library or an optional TMDb key. '
+  },
+  seasons: {
+    title: 'No new seasons in this month.',
+    hint: 'New seasons come from TVmaze and the episodes Jellyfin knows for your library. '
+  },
+  movies: {
+    title: 'No movie releases in this month.',
+    hint: 'TMDb reports US digital release dates for the most popular films. '
+  }
+}
 
 export interface CalendarProps {
   onOpen: (card: Card) => void
@@ -75,11 +102,13 @@ export function Calendar({
   }, [])
 
   const view: CalendarView = calendar?.view ?? 'all'
-  const viewLabel =
-    view === 'premieres' ? 'New series' : view === 'seasons' ? 'New seasons' : 'All releases'
+  const viewLabel = VIEW_LABELS[view]
+  const empty = EMPTY_STATE[view]
   const statuses = calendar?.statuses ?? []
   const statusKey = statuses.join(',')
   const weekStart = calendar?.weekStart ?? 'monday'
+  const rangeFrom = monthStart(month)
+  const rangeTo = monthEnd(month)
 
   const feed = useAsync(
     () =>
@@ -102,6 +131,16 @@ export function Calendar({
     () => [...byDay.values()].reduce((total, events) => total + events.length, 0),
     [byDay]
   )
+
+  // The feed keeps its previous value while the next range loads. Only the
+  // load of the range on screen is allowed to draw the grid.
+  const loaded = Boolean(
+    feed.data &&
+      feed.data.from === rangeFrom &&
+      feed.data.to === rangeTo &&
+      feed.data.view === view
+  )
+  const showSkeleton = !loaded && !(feed.error && feed.data)
 
   // On a month or view change, never leave the panel on an empty day when the
   // month has releases. A deliberate move to an empty day is kept.
@@ -136,6 +175,16 @@ export function Calendar({
   useLayoutEffect(() => {
     if (!feed.data || !focusMonth.current) return
     focusMonth.current = false
+    // A control the viewer reached while the month was loading keeps focus.
+    const active = document.activeElement
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      root.current?.contains(active) &&
+      !active.closest('.month__grid')
+    ) {
+      return
+    }
     const cell = root.current?.querySelector<HTMLElement>(`[data-day="${selected}"]`)
     if (cell) setFocused(cell)
     else focusFirst('.month__grid [data-focus]', root.current ?? undefined)
@@ -182,18 +231,6 @@ export function Calendar({
     else onShowEvent(event)
   }
 
-  if (feed.loading && !feed.data) {
-    return (
-      <div className="screen screen--split">
-        <header className="browse__head">
-          <h1 className="browse__title">Calendar</h1>
-        </header>
-        <div className="screen__scroll">
-          <DelayedSpinner label="Loading the calendar" />
-        </div>      </div>
-    )
-  }
-
   if (feed.error && !feed.data) {
     return (
       <div className="screen screen--center" ref={root}>
@@ -214,7 +251,11 @@ export function Calendar({
   }
 
   return (
-    <div className="screen screen--split cal-screen" ref={root}>
+    <div
+      className="screen screen--split cal-screen"
+      ref={root}
+      aria-busy={showSkeleton ? true : undefined}
+    >
       <RefreshNote
         refreshing={Boolean(feed.data?.stale) || feed.refreshing}
         error={feed.error}
@@ -224,7 +265,9 @@ export function Calendar({
         <h1 className="browse__title">Calendar</h1>
         <p className="browse__sub">
           {monthTitle(month)} · {viewLabel}
-          {monthEvents ? ` · ${monthEvents} ${monthEvents === 1 ? 'card' : 'cards'}` : ''}
+          {loaded && monthEvents
+            ? ` · ${monthEvents} ${monthEvents === 1 ? 'card' : 'cards'}`
+            : ''}
         </p>
       </header>
 
@@ -287,6 +330,17 @@ export function Calendar({
         >
           New seasons
         </button>
+        <button
+          type="button"
+          className="tab"
+          data-focus
+          tabIndex={-1}
+          data-active={view === 'movies' ? 'true' : undefined}
+          aria-pressed={view === 'movies'}
+          onClick={() => save({ view: 'movies' })}
+        >
+          Movies
+        </button>
 
         <button
           type="button"
@@ -311,30 +365,31 @@ export function Calendar({
             />
           ) : null}
 
-          <MonthGrid
-            month={month}
-            weekStart={weekStart}
-            byDay={byDay}
-            selected={selected}
-            onFocusDay={setSelected}
-            onOpenDay={openDay}
-          />
+          {showSkeleton ? (
+            <MonthSkeleton month={month} weekStart={weekStart} />
+          ) : (
+            <MonthGrid
+              month={month}
+              weekStart={weekStart}
+              byDay={byDay}
+              selected={selected}
+              onFocusDay={setSelected}
+              onOpenDay={openDay}
+            />
+          )}
 
-          {!monthEvents ? (
+          {view === 'movies' ? (
+            <p className="cal-hint">
+              Movie dates from TMDb. This product uses the TMDb API but is not endorsed or certified
+              by TMDb.
+            </p>
+          ) : null}
+
+          {loaded && !monthEvents ? (
             <div className="cal-empty">
-              <p className="empty">
-                {view === 'premieres'
-                  ? 'No series premieres in this month.'
-                  : view === 'seasons'
-                    ? 'No new seasons in this month.'
-                    : 'No releases this month.'}
-              </p>
+              <p className="empty">{empty.title}</p>
               <p className="cal-hint">
-                {view === 'premieres'
-                  ? 'TVmaze lists upcoming premieres; already-aired ones come from the library or an optional TMDb key. '
-                  : view === 'seasons'
-                    ? 'New seasons come from TVmaze and the episodes Jellyfin knows for your library. '
-                    : 'New episodes of your shows appear here once Jellyfin knows their air dates. '}
+                {empty.hint}
                 {[
                   ...new Map(
                     (feed.data?.sources ?? []).map((source) => [source.id, source])
@@ -356,7 +411,11 @@ export function Calendar({
           ) : null}
         </div>
 
-        <DayPanel day={selected} events={byDay.get(selected) ?? []} onSelect={open} />
+        {showSkeleton ? (
+          <DayPanelSkeleton day={selected} />
+        ) : (
+          <DayPanel day={selected} events={byDay.get(selected) ?? []} onSelect={open} />
+        )}
       </div>
     </div>
   )

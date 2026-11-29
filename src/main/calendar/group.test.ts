@@ -19,6 +19,23 @@ function episode(overrides: Partial<CalendarEvent>): CalendarEvent {
   }
 }
 
+function movie(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id: 'tmdb:movie:501:2026-12-04',
+    showId: 'movie:501',
+    ids: { tmdb: '501' },
+    unit: 'movie',
+    title: 'The Glass Tide',
+    subtitle: 'Digital release',
+    image: null,
+    poster: 'https://example.test/glass.jpg',
+    day: '2026-12-04',
+    status: 'upcoming',
+    sources: ['tmdb'],
+    ...overrides
+  }
+}
+
 describe('per-day show grouping', () => {
   it('collapses two episodes of a show on one day into one card', () => {
     const result = groupByShowPerDay(
@@ -106,5 +123,35 @@ describe('per-day show grouping', () => {
       'all'
     )
     expect(result).toHaveLength(0)
+  })
+
+  it('keeps movies in the movies view and out of the series views', () => {
+    const events = [
+      movie({ id: 'movie-a', day: '2026-12-04' }),
+      episode({ id: 'episode-a', day: '2026-12-04', episode: 2 })
+    ]
+    const movies = groupByShowPerDay(events, 'movies')
+    expect(movies).toHaveLength(1)
+    expect(movies[0]).toMatchObject({
+      title: 'The Glass Tide',
+      subtitle: 'Digital release',
+      unit: 'movie',
+      day: '2026-12-04'
+    })
+
+    expect(groupByShowPerDay(events, 'premieres')).toHaveLength(0)
+    expect(groupByShowPerDay(events, 'seasons')).toHaveLength(0)
+    expect(groupByShowPerDay(events, 'all')).toHaveLength(2)
+  })
+
+  it('keeps the same film on different days as separate cards', () => {
+    const result = groupByShowPerDay(
+      [
+        movie({ id: 'movie-a', day: '2026-12-04' }),
+        movie({ id: 'movie-b', day: '2026-12-05' })
+      ],
+      'movies'
+    )
+    expect(result.map((event) => event.day)).toEqual(['2026-12-04', '2026-12-05'])
   })
 })

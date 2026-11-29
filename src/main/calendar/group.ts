@@ -7,8 +7,13 @@ const STATUS_RANK: Record<CalendarStatus, number> = {
   outside: 0
 }
 
-/** The identity a show's cards belong to. */
+/** The identity a show's or film's cards belong to. */
 export function seriesKey(event: CalendarEvent): string {
+  if (event.unit === 'movie') {
+    if (event.showId) return event.showId
+    if (event.ids?.tmdb) return `movie:tmdb:${event.ids.tmdb}`
+    return `movie:title:${event.title.trim().toLowerCase()}`
+  }
   if (event.seriesId) return `library:${event.seriesId}`
   if (event.ids?.tmdb) return `tmdb:${event.ids.tmdb}`
   if (event.ids?.tvdb) return `tvdb:${event.ids.tvdb}`
@@ -53,16 +58,23 @@ function mergeGroup(list: CalendarEvent[], view: CalendarView): CalendarEvent {
     id: `show:${seriesKey(first)}:${first.day}`,
     showId: first.showId,
     ids: first.ids,
-    unit: premiere || count > 1 ? 'series' : 'episode',
+    unit:
+      first.unit === 'movie'
+        ? 'movie'
+        : premiere || count > 1
+          ? 'series'
+          : 'episode',
     title: first.title,
     subtitle:
-      view === 'premieres'
-        ? 'New series'
-        : count > 1
-          ? `${count} episodes`
-          : seasonStart
-            ? `New season ${seasonStart.season}`
-            : first.subtitle,
+      first.unit === 'movie'
+        ? first.subtitle
+        : view === 'premieres'
+          ? 'New series'
+          : count > 1
+            ? `${count} episodes`
+            : seasonStart
+              ? `New season ${seasonStart.season}`
+              : first.subtitle,
     seriesId: first.seriesId,
     itemId: first.itemId,
     image: first.image,
@@ -94,15 +106,18 @@ function earliestEpisode(events: CalendarEvent[]): number | null {
 }
 
 /**
- * One card per show per day. Two episodes of the same show on Tuesday are a
- * single Tuesday card, not two. `premieres` keeps only S01E01 and collapses a
- * show to its first premiere so a duplicate source cannot produce two cards.
+ * One card per title per day. Two episodes of the same show on Tuesday are a
+ * single Tuesday card, not two; a film is one card on its digital date.
+ * `premieres` keeps only S01E01 and collapses a show to its first premiere so a
+ * duplicate source cannot produce two cards.
  */
 export function groupByShowPerDay(
   events: readonly CalendarEvent[],
   view: CalendarView
 ): CalendarEvent[] {
   const filtered = events.filter((event) => {
+    if (view === 'movies') return event.unit === 'movie'
+    if (event.unit === 'movie') return view === 'all'
     if ((event.season ?? 0) === 0) return false
     if (view === 'premieres') return isPremiere(event)
     if (view === 'seasons') return (event.season ?? 0) > 1 && event.episode === 1

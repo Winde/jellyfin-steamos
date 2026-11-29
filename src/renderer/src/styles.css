@@ -2299,6 +2299,48 @@ button {
   aspect-ratio: 2 / 3;
 }
 
+/* Calendar placeholders keep the month grid and the day panel in place. */
+
+.skeleton--day-art {
+  width: 100%;
+  height: 56px;
+  border-radius: 5px;
+}
+
+.skeleton--panel-count {
+  width: 64px;
+  height: 12px;
+}
+
+.skeleton--hero-art {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+}
+
+.skeleton--hero-title {
+  width: 78%;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.skeleton--hero-sub {
+  width: 55%;
+  height: 12px;
+}
+
+.skeleton--pill {
+  width: 74px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+}
+
+.month--skeleton .month-cell,
+.cal-side--skeleton .day-event {
+  pointer-events: none;
+}
+
 .skeleton-status {
   position: absolute;
   right: 20px;

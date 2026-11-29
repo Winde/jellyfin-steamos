@@ -11,6 +11,14 @@ describe('calendar settings', () => {
     expect(normalizeCalendarSettings({ unit: 'episode' }).view).toBe('all')
   })
 
+  it('prefers the current view over the legacy unit field', () => {
+    expect(normalizeCalendarSettings({ view: 'movies', unit: 'series' }).view).toBe('movies')
+  })
+
+  it('accepts the movies view', () => {
+    expect(normalizeCalendarSettings({ view: 'movies' }).view).toBe('movies')
+  })
+
   it('migrates old TMDb network ids to names', () => {
     expect(normalizeCalendarSettings({ networks: ['2739', '213'] }).networks).toEqual([
       'Disney+',

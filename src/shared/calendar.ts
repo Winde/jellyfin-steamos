@@ -1,10 +1,11 @@
 /** Types for the release calendar. Shared by main, preload and the renderer. */
 
 /**
- * `all` shows every release, grouped to one card per show per day.
- * `premieres` shows only series premieres (S01E01).
+ * `all` shows every release, grouped to one card per title per day.
+ * `premieres` shows only series premieres (S01E01); `seasons` S02+E01.
+ * `movies` shows the US digital release dates of films.
  */
-export type CalendarView = 'all' | 'premieres' | 'seasons'
+export type CalendarView = 'all' | 'premieres' | 'seasons' | 'movies'
 
 /**
  * `available` means a playable file is in the library. `missing` means the
@@ -35,7 +36,8 @@ export interface CalendarEvent {
   ids?: CalendarIds
   /** The viewer marked this show as one they want to follow outside the library. */
   interested?: boolean
-  unit: 'episode' | 'series'
+  /** An episode, a series card, or a film's digital release. */
+  unit: 'episode' | 'series' | 'movie'
   title: string
   /** "S2E04", "2 episodes", "New series" or "New season 2". */
   subtitle?: string
@@ -117,7 +119,7 @@ export interface CalendarInterest {
 
 export interface CalendarSettings {
   enabled: boolean
-  /** `all` or series premieres only. */
+  /** `all`, series premieres, new seasons, or movie digital releases. */
   view: CalendarView
   weekStart: CalendarWeekStart
   /** Network names to show; empty means every network. */
@@ -183,6 +185,34 @@ function isStatus(value: unknown): value is CalendarStatus {
   return CALENDAR_STATUSES.includes(value as CalendarStatus)
 }
 
+/**
+ * Map a stored view to a known view, preferring the current `view` field over
+ * the legacy `unit` field (`episode` meant all, `series` meant premieres).
+ */
+function normalizeView(
+  value: unknown,
+  legacyUnit: unknown,
+  fallback: CalendarView
+): CalendarView {
+  switch (value) {
+    case 'all':
+    case 'premieres':
+    case 'seasons':
+    case 'movies':
+      return value
+    default:
+      break
+  }
+  switch (legacyUnit) {
+    case 'episode':
+      return 'all'
+    case 'series':
+      return 'premieres'
+    default:
+      return fallback
+  }
+}
+
 /** Keep known values, drop malformed ones, preserve a deliberate empty list. */
 export function normalizeCalendarSettings(value: unknown): CalendarSettings {
   const defaults = defaultCalendarSettings()
@@ -204,18 +234,9 @@ export function normalizeCalendarSettings(value: unknown): CalendarSettings {
   const statuses = Array.isArray(raw.statuses)
     ? [...new Set(raw.statuses.filter(isStatus))]
     : []
-  // `unit` was the old name: episode = all, series = premieres.
-  const view: CalendarView =
-    raw.view === 'premieres' || raw.unit === 'series'
-      ? 'premieres'
-      : raw.view === 'seasons'
-        ? 'seasons'
-        : raw.view === 'all' || raw.unit === 'episode'
-          ? 'all'
-          : defaults.view
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
-    view,
+    view: normalizeView(raw.view, raw.unit, defaults.view),
     weekStart: raw.weekStart === 'sunday' ? 'sunday' : 'monday',
     networks,
     statuses,
