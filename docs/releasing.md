@@ -65,6 +65,13 @@ attaches the exact sources plus `packaging/mpv/` to the release. That attachment
 is the GPL source offer: do not publish an AppImage without it, and do not
 hand-edit a version without its URL and hash.
 
+When `packaging/mpv/` is unchanged, a release reuses the compiled mpv bundle
+from the previous published AppImage instead of compiling it again. It compares
+the previous release tag first; a recipe change, a missing previous artifact, a
+failed extraction or a bundle that does not match the pins falls back to the
+full build. The `mpv-*.tar.gz` release assets are source archives, not a
+runnable bundle.
+
 ## Writing the notes
 
 [`scripts/release-notes.mjs`](../scripts/release-notes.mjs) turns the commits
