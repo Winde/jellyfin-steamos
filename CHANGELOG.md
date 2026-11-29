@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1
+
+- Native playback keeps the display awake while a video is playing and releases
+  it on pause, stop, close or a crash, so the screensaver and blanking no longer
+  interrupt a movie. This covers Wayland sessions, where the bundled mpv's
+  `--stop-screensaver` only reached X11.
+
 ## 0.12.0
 
 - Seeking a long film no longer means hundreds of 10-second presses. Tap
