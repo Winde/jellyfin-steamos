@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- Normalized Settings spacing to a 4/8/12/16/24/32 rhythm across the master,
+  groups, fields, hints and action rows.
+- Fixed adjacent hint paragraphs running together, and gave action pills enough
+  room for their focus rings.
+
 ## 0.10.0
 
 - Settings is now a master–detail screen with six destinations: Playback,
