@@ -230,13 +230,23 @@ jobs:
             rm -rf squashfs-root "$dir"
             exit 0
           fi
+          # The bundled mpv is a single static binary; older AppImages have no
+          # resources/mpv/lib. Copy the binary and version file first, then the
+          # library directory only if a future build starts shipping one.
           if ! cp -a squashfs-root/resources/mpv/mpv resources/mpv/mpv \
-            || ! cp -a squashfs-root/resources/mpv/lib resources/mpv/lib \
             || ! cp -a squashfs-root/resources/mpv/version.txt resources/mpv/version.txt; then
             echo "Could not copy the previous mpv bundle; running the full mpv build."
             rm -rf resources/mpv/mpv resources/mpv/lib resources/mpv/version.txt
             rm -rf squashfs-root "$dir"
             exit 0
+          fi
+          if [ -d squashfs-root/resources/mpv/lib ]; then
+            if ! cp -a squashfs-root/resources/mpv/lib resources/mpv/lib; then
+              echo "Could not copy the previous mpv libraries; running the full mpv build."
+              rm -rf resources/mpv/mpv resources/mpv/lib resources/mpv/version.txt
+              rm -rf squashfs-root "$dir"
+              exit 0
+            fi
           fi
           echo "Reused the mpv bundle from ${appimage}."
           rm -rf squashfs-root "$dir"
