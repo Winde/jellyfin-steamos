@@ -29,6 +29,9 @@ if (typeof document !== 'undefined') {
     const element = event.target as HTMLElement | null
     if (!element?.matches?.(FOCUSABLE) || element === current) return
     if (element.closest('[inert]') || element.matches(':disabled')) return
+    // A focus the engine did not start (mouse, platform) wins over a pivot that
+    // is still animating, so the page settles where the viewer is looking.
+    cancelRowPivot()
     current?.classList.remove(FOCUS_CLASS)
     current?.removeAttribute('data-focused')
     current = element
@@ -206,6 +209,9 @@ export function setFocused(
     if (scroll) {
       const row = pivotVertical && pivotRow(current)
       if (!row) {
+        // A pivot already in flight must not keep scrolling after this reveal,
+        // or it lands the page away from the element just focused.
+        cancelRowPivot()
         current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
     }
@@ -387,13 +393,24 @@ export function move(direction: Direction, scope?: ParentNode): boolean {
   const verticalPool = group
     ? pool.filter((element) => element.closest('[data-focus-group]') === group)
     : pool
+  // While the scroller still holds a row in this direction, stay in it. Pinned
+  // chrome above the scroller must not win on raw viewport distance when the
+  // row just above has been scrolled out of sight.
+  const scroller = vertical && !fromRail ? verticalScroller(from) : null
+  const scrolled = scroller
+    ? verticalPool.filter((element) => scroller.contains(element))
+    : []
+  const inScroller =
+    vertical && !scope && scroller ? pickVertical(from, scrolled, direction) : null
   const next = vertical
     ? !scope
-      ? pickVertical(from, verticalPool, direction)
+      ? inScroller ?? pickVertical(from, verticalPool, direction)
       : pick(from, verticalPool, direction)
     : pick(from, horizontalPool, direction)
   if (next) {
-    setFocused(next, true, vertical && !scope)
+    // Down pivots the row to the top; Up only reveals it, so a row that is
+    // already on screen does not jump away from under the viewer.
+    setFocused(next, true, !scope && direction === 'down')
     return true
   }
   if (!scope && direction === 'left' && !fromRail && !from.closest('.search__body')) {

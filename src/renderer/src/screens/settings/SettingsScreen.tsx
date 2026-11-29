@@ -9,6 +9,7 @@ import { SettingsMaster, type SettingsMasterItem } from './SettingsMaster'
 import { useSettingsEditor } from './useSettingsEditor'
 import { AccountSection } from './sections/AccountSection'
 import { AboutSection } from './sections/AboutSection'
+import { CalendarSection } from './sections/CalendarSection'
 import { HomeSection } from './sections/HomeSection'
 import { LanguagesSection } from './sections/LanguagesSection'
 import { PlaybackSection } from './sections/PlaybackSection'
@@ -16,6 +17,7 @@ import { ServerSection } from './sections/ServerSection'
 import {
   accountSummary,
   aboutSummary,
+  calendarSummary,
   homeSummary,
   languagesSummary,
   playbackSummary,
@@ -58,6 +60,8 @@ function summaryFor(
       return languagesSummary(settings)
     case 'home':
       return homeSummary(settings, libraries)
+    case 'calendar':
+      return calendarSummary(settings)
     case 'account':
       return accountSummary(session)
     case 'server':
@@ -184,6 +188,8 @@ export function SettingsScreen({
         )
       case 'account':
         return <AccountSection session={session} onSignOut={onSignOut} />
+      case 'calendar':
+        return <CalendarSection settings={current} update={update} />
       case 'server':
         return <ServerSection session={session} />
       case 'about':

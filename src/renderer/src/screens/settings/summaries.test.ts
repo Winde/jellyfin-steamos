@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionInfo, Settings } from '@shared/types'
+import { defaultCalendarSettings } from '@shared/calendar'
 import { DEFAULT_HOME_ORDER, defaultWatchingSort } from '@shared/settings'
 import {
   aboutSummary,
@@ -25,6 +26,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     railLibraries: null,
     hdrMode: 'auto',
     playerEngine: 'web',
+    calendar: defaultCalendarSettings(),
     ...overrides
   }
 }

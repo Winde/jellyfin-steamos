@@ -58,6 +58,20 @@ const api: JellyfinApi = {
     resume: (id) => ipcRenderer.invoke('watching:resume', id),
     stopped: () => ipcRenderer.invoke('watching:stopped')
   },
+  calendar: {
+    feed: (range) => ipcRenderer.invoke('calendar:feed', range),
+    digest: () => ipcRenderer.invoke('calendar:digest'),
+    sources: () => ipcRenderer.invoke('calendar:sources'),
+    networks: () => ipcRenderer.invoke('calendar:networks'),
+    hidden: () => ipcRenderer.invoke('calendar:hidden'),
+    hide: (entry) => ipcRenderer.invoke('calendar:hide', entry),
+    unhide: (id) => ipcRenderer.invoke('calendar:unhide', id),
+    interest: () => ipcRenderer.invoke('calendar:interest'),
+    setInterest: (entry, on) => ipcRenderer.invoke('calendar:setInterest', entry, on),
+    clearCache: () => ipcRenderer.invoke('calendar:clearCache'),
+    setTmdbKey: (key) => ipcRenderer.invoke('calendar:setTmdbKey', key),
+    hasTmdbKey: () => ipcRenderer.invoke('calendar:hasTmdbKey')
+  },
   playback: {
     open: (itemId, options?: PlaybackOptions) => ipcRenderer.invoke('playback:open', itemId, options),
     start: (report: ProgressReport) => ipcRenderer.invoke('playback:start', report),

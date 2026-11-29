@@ -22,7 +22,7 @@ export const HOME_ROW_LABELS: Record<string, string> = {
   continue: 'Continue watching',
   watching: 'Your shows',
   nextup: 'Next up',
-  upcoming: 'Upcoming episodes',
+  upcoming: 'Upcoming',
   media: 'My media',
   'latest-movies': 'Recently added movies',
   'latest-episodes': 'Recently added episodes',
@@ -33,7 +33,7 @@ export const DEFAULT_HOME_ROW_SHAPES: Record<string, HomeRowShape> = {
   continue: 'landscape',
   watching: 'poster',
   nextup: 'landscape',
-  upcoming: 'landscape',
+  upcoming: 'poster',
   'latest-movies': 'poster',
   'latest-episodes': 'landscape',
   favourites: 'poster'

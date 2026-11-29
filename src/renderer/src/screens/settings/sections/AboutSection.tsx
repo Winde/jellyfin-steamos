@@ -85,6 +85,10 @@ export function AboutSection({
         GPLv2-or-later with an LGPL FFmpeg; its notices, sources and every licence text are listed
         here.
       </p>
+      <p className="settings__hint">
+        The optional calendar premieres use TVmaze (data under CC BY-SA) and TMDb. This product uses
+        the TMDb API but is not endorsed or certified by TMDb.
+      </p>
 
       <Disclosure label="Build details">
         <p className="settings__hint">

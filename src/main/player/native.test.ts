@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import type { PlaybackData, Settings } from '@shared/types'
+import { defaultCalendarSettings } from '@shared/calendar'
 import { nativeStreamUrl } from '../jellyfin/profile'
 import {
   NativePlayer,
@@ -26,7 +27,8 @@ const settings: Settings = {
   watchingSort: [],
   railLibraries: null,
   hdrMode: 'auto',
-  playerEngine: 'mpv'
+  playerEngine: 'mpv',
+  calendar: defaultCalendarSettings()
 }
 
 const playback: PlaybackData = {

@@ -85,6 +85,12 @@ const KEY_ACTIONS: Record<string, Action> = {
   MediaStop: 'escape',
   MediaTrackNext: 'nextSection',
   MediaTrackPrevious: 'prevSection',
+  ChannelUp: 'prevSection',
+  ChannelDown: 'nextSection',
+  PageUp: 'prevSection',
+  PageDown: 'nextSection',
+  '[': 'prevSection',
+  ']': 'nextSection',
   m: 'menu',
   '/': 'search'
 }

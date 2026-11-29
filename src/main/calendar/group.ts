@@ -1,0 +1,130 @@
+import type { CalendarEvent, CalendarStatus, CalendarView } from '@shared/calendar'
+
+const STATUS_RANK: Record<CalendarStatus, number> = {
+  available: 3,
+  missing: 2,
+  upcoming: 1,
+  outside: 0
+}
+
+/** The identity a show's cards belong to. */
+export function seriesKey(event: CalendarEvent): string {
+  if (event.seriesId) return `library:${event.seriesId}`
+  if (event.ids?.tmdb) return `tmdb:${event.ids.tmdb}`
+  if (event.ids?.tvdb) return `tvdb:${event.ids.tvdb}`
+  if (event.ids?.imdb) return `imdb:${event.ids.imdb}`
+  const tmdb = /^tmdb:(\d+)/.exec(event.id)
+  if (tmdb) return `tmdb:${tmdb[1]}`
+  return `title:${event.title.trim().toLowerCase()}`
+}
+
+function betterStatus(a: CalendarStatus, b: CalendarStatus): CalendarStatus {
+  return STATUS_RANK[a] >= STATUS_RANK[b] ? a : b
+}
+
+function isPremiere(event: CalendarEvent): boolean {
+  return Boolean(event.isPremiere || (event.season === 1 && event.episode === 1))
+}
+
+function mergeGroup(list: CalendarEvent[], view: CalendarView): CalendarEvent {
+  const sorted = [...list].sort((a, b) => {
+    if (a.day !== b.day) return a.day < b.day ? -1 : 1
+    return (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)
+  })
+  const first = sorted[0]
+  const status = sorted.reduce<CalendarStatus>(
+    (current, event) => betterStatus(current, event.status),
+    'outside'
+  )
+  const sources = [...new Set(sorted.flatMap((event) => event.sources))]
+  const premiere = sorted.find(isPremiere)
+  const seasonStart = sorted.find((event) => event.episode === 1 && (event.season ?? 0) > 1)
+  const seen = new Set<string>()
+  const episodes = sorted.filter((event) => {
+    if (!event.episode) return false
+    const key = `${event.season ?? 0}:${event.episode}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const count = Math.max(episodes.length, 1)
+
+  return {
+    id: `show:${seriesKey(first)}:${first.day}`,
+    showId: first.showId,
+    ids: first.ids,
+    unit: premiere || count > 1 ? 'series' : 'episode',
+    title: first.title,
+    subtitle:
+      view === 'premieres'
+        ? 'New series'
+        : count > 1
+          ? `${count} episodes`
+          : seasonStart
+            ? `New season ${seasonStart.season}`
+            : first.subtitle,
+    seriesId: first.seriesId,
+    itemId: first.itemId,
+    image: first.image,
+    poster: first.poster,
+    day: first.day,
+    status,
+    sources,
+    service: sorted.find((event) => event.service)?.service ?? null,
+    season: premiere?.season ?? seasonStart?.season ?? first.season ?? null,
+    episode: earliestEpisode(sorted),
+    episodeCount: count,
+    isPremiere: Boolean(premiere),
+    interested: sorted.some((event) => event.interested),
+    isFinale: sorted.some((event) => event.isFinale),
+    watched: sorted.every((event) => event.watched),
+    progress: Math.max(0, ...sorted.map((event) => event.progress ?? 0)),
+    note:
+      status === 'available' && count > 1
+        ? `${episodes.length} of ${count} episodes in library`
+        : first.note ?? null
+  }
+}
+
+function earliestEpisode(events: CalendarEvent[]): number | null {
+  const numbers = events
+    .map((event) => event.episode)
+    .filter((value): value is number => typeof value === 'number')
+  return numbers.length ? Math.min(...numbers) : null
+}
+
+/**
+ * One card per show per day. Two episodes of the same show on Tuesday are a
+ * single Tuesday card, not two. `premieres` keeps only S01E01 and collapses a
+ * show to its first premiere so a duplicate source cannot produce two cards.
+ */
+export function groupByShowPerDay(
+  events: readonly CalendarEvent[],
+  view: CalendarView
+): CalendarEvent[] {
+  const filtered = events.filter((event) => {
+    if ((event.season ?? 0) === 0) return false
+    if (view === 'premieres') return isPremiere(event)
+    if (view === 'seasons') return (event.season ?? 0) > 1 && event.episode === 1
+    return true
+  })
+  const groups = new Map<string, CalendarEvent[]>()
+  for (const event of filtered) {
+    const key =
+      view === 'premieres'
+        ? seriesKey(event)
+        : view === 'seasons'
+          ? `${seriesKey(event)}|s${event.season ?? 0}`
+          : `${seriesKey(event)}|${event.day}`
+    const list = groups.get(key)
+    if (list) list.push(event)
+    else groups.set(key, [event])
+  }
+
+  return [...groups.values()]
+    .map((list) => mergeGroup(list, view))
+    .sort((a, b) => {
+      if (a.day !== b.day) return a.day < b.day ? -1 : 1
+      return a.title.localeCompare(b.title)
+    })
+}

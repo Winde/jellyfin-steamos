@@ -1,5 +1,17 @@
 import { app, ipcMain } from 'electron'
 import { defaultWatchingSort } from '@shared/settings'
+import { defaultCalendarSettings } from '@shared/calendar'
+import type {
+  CalendarDigest,
+  CalendarEvent,
+  CalendarFeed,
+  CalendarHiddenEntry,
+  CalendarInterest,
+  CalendarView,
+  SourceStatus
+} from '@shared/calendar'
+import { addDays, dayRange, localDay } from '@shared/day'
+import { groupByShowPerDay } from './calendar/group'
 import type {
   Card,
   HomeData,
@@ -84,6 +96,267 @@ const continueWatching = [
   ...episodes.slice(1)
 ]
 const stoppedItems = new Map<string, { title: string; kind: 'series' | 'movie' }>()
+const hiddenShows = new Set<string>()
+const interestedShows = new Map<string, CalendarInterest>()
+
+// ------------------------------------------------------------- calendar demo
+
+function calendarEvents(): CalendarEvent[] {
+  const today = localDay()
+  const source = (index: number): { image: string | null; poster: string | null } => ({
+    image: episodes[index]?.image ?? null,
+    poster: series[index % series.length]?.image ?? null
+  })
+  return [
+    {
+      id: 'jellyfin:episode-1',
+      showId: 'series-1',
+      unit: 'episode',
+      title: 'Ashfall',
+      subtitle: 'S1E01',
+      seriesId: 'series-1',
+      itemId: 'episode-1',
+      ...source(0),
+      day: today,
+      status: 'available',
+      sources: ['library'],
+      season: 1,
+      episode: 1,
+      episodeCount: 1,
+      progress: 0.37,
+      watched: false
+    },
+    {
+      id: 'jellyfin:episode-missing',
+      showId: 'series-1',
+      unit: 'episode',
+      title: 'Ashfall',
+      subtitle: 'S1E07',
+      seriesId: 'series-1',
+      itemId: 'episode-missing',
+      ...source(2),
+      day: addDays(today, -3),
+      status: 'missing',
+      sources: ['library'],
+      season: 1,
+      episode: 7,
+      episodeCount: 1,
+      note: 'No file in the library'
+    },
+    {
+      id: 'jellyfin:episode-2',
+      showId: 'series-1',
+      unit: 'episode',
+      title: 'Ashfall',
+      subtitle: 'S1E02',
+      seriesId: 'series-1',
+      itemId: 'episode-2',
+      ...source(1),
+      day: today,
+      status: 'available',
+      sources: ['library'],
+      season: 1,
+      episode: 2,
+      episodeCount: 1
+    },
+    {
+      id: 'jellyfin:episode-4',
+      showId: 'series-2',
+      unit: 'episode',
+      title: 'The Marlow Files',
+      subtitle: 'S1E04',
+      seriesId: 'series-2',
+      itemId: 'episode-4',
+      ...source(3),
+      day: addDays(today, -1),
+      status: 'available',
+      sources: ['library'],
+      season: 1,
+      episode: 4,
+      watched: true
+    },
+    {
+      id: 'jellyfin:episode-upcoming',
+      showId: 'series-1',
+      unit: 'episode',
+      title: 'Ashfall',
+      subtitle: 'S1E08',
+      seriesId: 'series-1',
+      itemId: 'episode-upcoming',
+      ...source(4),
+      day: addDays(today, 2),
+      status: 'upcoming',
+      sources: ['library'],
+      season: 1,
+      episode: 8,
+      note: 'Not aired yet'
+    },
+    {
+      id: 'jellyfin:episode-upcoming-2',
+      showId: 'series-2',
+      unit: 'episode',
+      title: 'The Marlow Files',
+      subtitle: 'S2E01',
+      seriesId: 'series-2',
+      itemId: 'episode-upcoming-2',
+      ...source(5),
+      day: addDays(today, 4),
+      status: 'upcoming',
+      sources: ['library'],
+      season: 2,
+      episode: 1,
+      note: 'Not aired yet'
+    },
+    {
+      id: 'jellyfin:episode-upcoming-3',
+      showId: 'series-3',
+      unit: 'episode',
+      title: 'Orbital',
+      subtitle: 'S3E02',
+      seriesId: 'series-3',
+      itemId: 'episode-upcoming-3',
+      ...source(1),
+      day: addDays(today, 6),
+      status: 'upcoming',
+      sources: ['library'],
+      season: 3,
+      episode: 2,
+      note: 'Not aired yet'
+    },
+    {
+      id: 'tmdb:9001',
+      showId: 'tmdb:9001',
+      unit: 'series',
+      title: 'The Far Shore',
+      subtitle: 'New series',
+      image: null,
+      poster: art('The Far Shore', '#2a1240', '#7b3fb0'),
+      day: addDays(today, 1),
+      status: 'outside',
+      sources: ['tmdb'],
+      service: { id: '2739', name: 'Disney+' },
+      season: 1,
+      episode: 1,
+      isPremiere: true,
+      episodeCount: 1,
+      note: 'A lighthouse keeper finds a door that was not there yesterday.'
+    },
+    {
+      id: 'tmdb:9002',
+      showId: 'tmdb:9002',
+      unit: 'series',
+      title: 'Night Market',
+      subtitle: 'New series',
+      image: null,
+      poster: art('Night Market', '#123b2a', '#2bb673'),
+      day: addDays(today, -2),
+      status: 'outside',
+      sources: ['tmdb'],
+      service: { id: '453', name: 'Hulu' },
+      season: 1,
+      episode: 1,
+      isPremiere: true,
+      episodeCount: 1
+    },
+    {
+      id: 'tmdb:9003',
+      showId: 'tmdb:9003',
+      unit: 'series',
+      title: 'Paper Kingdom',
+      subtitle: 'New series',
+      image: null,
+      poster: art('Paper Kingdom', '#4a1d22', '#e5484d'),
+      day: addDays(today, 6),
+      status: 'outside',
+      sources: ['tmdb'],
+      service: { id: '213', name: 'Netflix' },
+      season: 1,
+      episode: 1,
+      isPremiere: true,
+      episodeCount: 1
+    }
+  ]
+}
+
+function mockSources(): SourceStatus[] {
+  return [
+    { id: 'library', label: 'Jellyfin library', state: 'ready', detail: 'Demo Server' },
+    { id: 'tmdb', label: 'TMDb premieres', state: 'ready', detail: null }
+  ]
+}
+
+function isInterested(event: CalendarEvent): boolean {
+  return [...interestedShows.values()].some(
+    (entry) =>
+      entry.id === event.showId ||
+      entry.id === event.id ||
+      entry.title.toLowerCase() === event.title.toLowerCase()
+  )
+}
+
+function mockFeed(range: { from: string; to: string; view: CalendarView }): CalendarFeed {
+  const events = calendarEvents()
+    .filter((event) => !event.showId || !hiddenShows.has(event.showId))
+    .map((event) => (isInterested(event) ? { ...event, interested: true } : event))
+  const grouped = groupByShowPerDay(events, range.view)
+  return {
+    from: range.from,
+    to: range.to,
+    view: range.view,
+    days: dayRange(range.from, range.to)
+      .map((day) => ({
+        day,
+        events: grouped.filter((event) => event.day === day)
+      }))
+      .filter((day) => day.events.length > 0),
+    sources: mockSources(),
+    generatedAt: new Date().toISOString(),
+    stale: false
+  }
+}
+
+function mockDigest(includePremieres = false): CalendarDigest {
+  const all = calendarEvents()
+    .filter((event) => !event.showId || !hiddenShows.has(event.showId))
+    .map((event) => (isInterested(event) ? { ...event, interested: true } : event))
+  const events = includePremieres
+    ? all
+    : all.filter(
+        (event) => Boolean(event.seriesId) || event.sources.includes('library') || event.interested
+      )
+  const today = localDay()
+  const days: CalendarDigest['days'] = []
+  for (let index = 0; index < 14; index += 1) {
+    const day = addDays(today, index)
+    const grouped = groupByShowPerDay(
+      events.filter((event) => event.day === day),
+      'all'
+    )
+    if (!grouped.length) continue
+    const ordered = [...grouped].sort(
+      (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
+    )
+    const images: string[] = []
+    const followed: boolean[] = []
+    const seen = new Set<string>()
+    for (const event of ordered) {
+      const image = event.poster ?? event.image
+      if (!image || seen.has(image)) continue
+      seen.add(image)
+      images.push(image)
+      followed.push(Boolean(event.interested))
+      if (images.length === 2) break
+    }
+    days.push({
+      day,
+      count: grouped.length,
+      images,
+      followed,
+      following: ordered.filter((event) => event.interested).length
+    })
+  }
+  return { days }
+}
 
 // Metadata-only placeholders: one already aired and missing, two not aired yet.
 const missingEpisode: Card = {
@@ -131,7 +404,7 @@ const home: HomeData = {
     { id: 'continue', title: 'Continue watching', shape: 'landscape', items: continueWatching },
     { id: 'watching', title: 'Your shows', shape: 'poster', items: watching },
     { id: 'nextup', title: 'Next up', shape: 'landscape', items: episodes.slice(2) },
-    { id: 'upcoming', title: 'Upcoming episodes', shape: 'landscape', items: [upcomingEpisode, upcomingEpisode2] },
+    { id: 'upcoming', title: 'Upcoming', shape: 'poster', template: 'day-strip', items: [], days: mockDigest().days },
     {
       id: 'media',
       title: 'My media',
@@ -152,22 +425,26 @@ const home: HomeData = {
 }
 
 function visibleHome(): HomeData {
+  const upcoming = mockDigest(currentSettings.calendar.homePremieres)
   return {
     rows: home.rows
-      .map((row) => ({
-        ...row,
-        items: row.items.filter((item) => {
-          if (item.seriesId && stoppedItems.has(item.seriesId)) return false
-          if (row.id === 'watching' && item.kind === 'series' && stoppedItems.has(item.id)) {
-            return false
-          }
-          if (row.id === 'continue' && item.kind === 'movie' && stoppedItems.has(item.id)) {
-            return false
-          }
-          return true
-        })
-      }))
-      .filter((row) => row.items.length > 0)
+      .map((row) => {
+        if (row.template === 'day-strip') return { ...row, days: upcoming.days }
+        return {
+          ...row,
+          items: row.items.filter((item) => {
+            if (item.seriesId && stoppedItems.has(item.seriesId)) return false
+            if (row.id === 'watching' && item.kind === 'series' && stoppedItems.has(item.id)) {
+              return false
+            }
+            if (row.id === 'continue' && item.kind === 'movie' && stoppedItems.has(item.id)) {
+              return false
+            }
+            return true
+          })
+        }
+      })
+      .filter((row) => row.items.length > 0 || (row.days?.length ?? 0) > 0)
   }
 }
 
@@ -253,7 +530,8 @@ function settings(): Settings {
     watchingSort: defaultWatchingSort(),
     railLibraries: null,
     hdrMode: 'auto',
-    playerEngine: 'web'
+    playerEngine: 'web',
+    calendar: defaultCalendarSettings()
   }
 }
 
@@ -353,6 +631,46 @@ export function registerMockIpc(): void {
       stoppedAt: Date.now()
     }))
   )
+
+  ipcMain.handle('calendar:feed', (_event, range: { from: string; to: string; view: CalendarView }) =>
+    mockFeed(range)
+  )
+  ipcMain.handle('calendar:digest', () => mockDigest())
+  ipcMain.handle('calendar:sources', () => mockSources())
+  ipcMain.handle('calendar:networks', () => {
+    const counts = new Map<string, { name: string; count: number }>()
+    for (const event of calendarEvents()) {
+      const name = event.service?.name
+      if (!name) continue
+      const key = name.toLowerCase()
+      const entry = counts.get(key)
+      if (entry) entry.count += 1
+      else counts.set(key, { name, count: 1 })
+    }
+    return [...counts.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+    )
+  })
+  ipcMain.handle('calendar:hidden', () =>
+    [...hiddenShows].map((id): CalendarHiddenEntry => ({ id, title: id }))
+  )
+  ipcMain.handle('calendar:hide', (_event, entry: CalendarHiddenEntry) => {
+    hiddenShows.add(entry.id)
+    return [...hiddenShows].map((id): CalendarHiddenEntry => ({ id, title: id }))
+  })
+  ipcMain.handle('calendar:unhide', (_event, id: string) => {
+    hiddenShows.delete(id)
+    return [...hiddenShows].map((entry): CalendarHiddenEntry => ({ id: entry, title: entry }))
+  })
+  ipcMain.handle('calendar:interest', () => [...interestedShows.values()])
+  ipcMain.handle('calendar:setInterest', (_event, entry: CalendarInterest, on: boolean) => {
+    if (on) interestedShows.set(entry.id, entry)
+    else interestedShows.delete(entry.id)
+    return [...interestedShows.values()]
+  })
+  ipcMain.handle('calendar:clearCache', () => undefined)
+  ipcMain.handle('calendar:setTmdbKey', () => mockSources()[1])
+  ipcMain.handle('calendar:hasTmdbKey', () => true)
 
   ipcMain.handle('playback:open', (_event, itemId: string): PlaybackData => {
     const item = detailFor(itemId)

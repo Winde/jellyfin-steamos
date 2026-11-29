@@ -6,20 +6,20 @@ import { IdentifyDialog } from './IdentifyDialog'
 
 const target: IdentifyTarget = {
   id: 'series-1',
-  title: 'Blade Runner 2099',
+  title: 'Demo Series 1234',
   kind: 'series',
   providerIds: {}
 }
 
 const match: RemoteMatch = {
   key: 'TheMovieDb:Tmdb:171802',
-  name: 'Blade Runner 2099',
+  name: 'Demo Series 1234',
   year: 2026,
   provider: 'TheMovieDb',
-  overview: 'Fifty years after the events of Blade Runner 2049.',
+  overview: 'A demo overview shown beside the match result.',
   image: null,
   providerIds: { Tmdb: '171802' },
-  payload: { Name: 'Blade Runner 2099', ProviderIds: { Tmdb: '171802' } }
+  payload: { Name: 'Demo Series 1234', ProviderIds: { Tmdb: '171802' } }
 }
 
 let search: ReturnType<typeof vi.fn>
@@ -42,8 +42,8 @@ describe('IdentifyDialog', () => {
     const onMatched = vi.fn()
     render(<IdentifyDialog target={target} onClose={onClose} onMatched={onMatched} />)
 
-    const result = await screen.findByRole('button', { name: /Blade Runner 2099 \(2026\)/ })
-    expect(search).toHaveBeenCalledWith('series', 'Blade Runner 2099')
+    const result = await screen.findByRole('button', { name: /Demo Series 1234 \(2026\)/ })
+    expect(search).toHaveBeenCalledWith('series', 'Demo Series 1234')
     expect(result.textContent).toContain('TheMovieDb')
 
     fireEvent.click(result)
@@ -57,7 +57,7 @@ describe('IdentifyDialog', () => {
     const onClose = vi.fn()
     render(<IdentifyDialog target={target} onClose={onClose} onMatched={vi.fn()} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /Blade Runner 2099 \(2026\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Demo Series 1234 \(2026\)/ }))
 
     expect(
       await screen.findByText('A Jellyfin administrator account is required to fix a match.')
@@ -74,7 +74,7 @@ describe('IdentifyDialog', () => {
       />
     )
 
-    const result = await screen.findByRole('button', { name: /Blade Runner 2099 \(2026\)/ })
+    const result = await screen.findByRole('button', { name: /Demo Series 1234 \(2026\)/ })
     expect(result.textContent).toContain('Current match')
   })
 })

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDetail, JellyfinApi, NativeClosedEvent, Settings } from '@shared/types'
 import { defaultWatchingSort } from '@shared/settings'
+import { defaultCalendarSettings } from '@shared/calendar'
 import App from './App'
 import { clearDetailCache } from './screens/Detail'
 
@@ -177,7 +178,8 @@ beforeEach(() => {
     watchingSort: defaultWatchingSort(),
     railLibraries: null,
     hdrMode: 'auto',
-    playerEngine: 'mpv'
+    playerEngine: 'mpv',
+    calendar: defaultCalendarSettings()
   }
   start = vi.fn(async () => ({ ok: true }))
   uiReady = vi.fn()

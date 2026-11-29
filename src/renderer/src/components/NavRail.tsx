@@ -1,7 +1,18 @@
-import { Heart, Home, LogOut, Movie, Refresh, Search, Settings, Tv, ViewGrid } from 'iconoir-react'
+import {
+  Calendar as CalendarIcon,
+  Heart,
+  Home,
+  LogOut,
+  Movie,
+  Refresh,
+  Search,
+  Settings,
+  Tv,
+  ViewGrid
+} from 'iconoir-react'
 import type { LibraryView } from '@shared/types'
 
-export type RailSection = 'home' | 'browse' | 'favourites' | 'search' | 'settings'
+export type RailSection = 'home' | 'browse' | 'favourites' | 'calendar' | 'search' | 'settings'
 
 interface NavRailProps {
   active: RailSection | null
@@ -10,6 +21,8 @@ interface NavRailProps {
   onHome: () => void
   onBrowse: () => void
   onFavourites: () => void
+  onCalendar?: () => void
+  calendarEnabled?: boolean
   onSearch: () => void
   onSettings: () => void
   onAccount?: () => void
@@ -30,6 +43,8 @@ export function NavRail({
   onHome,
   onBrowse,
   onFavourites,
+  onCalendar,
+  calendarEnabled = true,
   onSearch,
   onSettings,
   onAccount,
@@ -84,6 +99,21 @@ export function NavRail({
         <Heart className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
         <span className="rail__label">Favourites</span>
       </button>
+      {calendarEnabled ? (
+        <button
+          type="button"
+          className={item('calendar')}
+          data-focus
+          data-rail="calendar"
+          tabIndex={-1}
+          title="Calendar"
+          aria-current={active === 'calendar' ? 'page' : undefined}
+          onClick={onCalendar}
+        >
+          <CalendarIcon className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+          <span className="rail__label">Calendar</span>
+        </button>
+      ) : null}
       <button
         type="button"
         className={item('search')}
@@ -125,6 +155,7 @@ export function NavRail({
       ) : null}
 
       <div className="rail__footer">
+        <div className="rail__divider" aria-hidden />
         <button
           type="button"
           className="rail__item"

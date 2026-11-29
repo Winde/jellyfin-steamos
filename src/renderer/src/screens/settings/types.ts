@@ -1,5 +1,12 @@
-/** The six destinations in Settings. Server is hidden for non-administrators. */
-export type SettingsSection = 'playback' | 'languages' | 'home' | 'account' | 'server' | 'about'
+/** The settings destinations. Server is hidden for non-administrators. */
+export type SettingsSection =
+  | 'playback'
+  | 'languages'
+  | 'home'
+  | 'calendar'
+  | 'account'
+  | 'server'
+  | 'about'
 
 export interface SettingsSectionMeta {
   id: SettingsSection
@@ -25,6 +32,12 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     id: 'home',
     label: 'Home & menus',
     description: 'What Home shows, and which libraries get a rail entry.',
+    scope: 'This device'
+  },
+  {
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Release calendar, sources and defaults.',
     scope: 'This device'
   },
   {

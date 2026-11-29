@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Settings } from '@shared/types'
+import { defaultCalendarSettings, normalizeCalendarSettings } from '@shared/calendar'
 import {
   DEFAULT_HOME_ORDER,
   defaultWatchingSort,
@@ -34,7 +35,8 @@ const DEFAULTS: Settings = {
   watchingSort: defaultWatchingSort(),
   railLibraries: null,
   hdrMode: 'auto',
-  playerEngine: 'web'
+  playerEngine: 'web',
+  calendar: defaultCalendarSettings()
 }
 
 export class SettingsStore {
@@ -76,7 +78,8 @@ export class SettingsStore {
             ? null
             : null,
         hdrMode: normalizeHdrMode(raw.hdrMode, raw.hdrEnabled),
-        playerEngine: normalizePlayerEngine(raw.playerEngine)
+        playerEngine: normalizePlayerEngine(raw.playerEngine),
+        calendar: normalizeCalendarSettings(raw.calendar)
       }
     } catch {
       this.cached = { ...DEFAULTS, homeOrder: [...DEFAULT_HOME_ORDER] }
@@ -93,6 +96,7 @@ export class SettingsStore {
     merged.watchingSort = normalizeWatchingSort(merged.watchingSort)
     merged.hdrMode = normalizeHdrMode(merged.hdrMode)
     merged.playerEngine = normalizePlayerEngine(merged.playerEngine)
+    merged.calendar = normalizeCalendarSettings(merged.calendar)
     merged.preferredAudioLanguages = normalizeLanguagePreferences(merged.preferredAudioLanguages)
     merged.preferredSubtitleLanguages = normalizeSubtitlePreferences(
       merged.preferredSubtitleLanguages

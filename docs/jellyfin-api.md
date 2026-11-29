@@ -580,7 +580,7 @@ Search the providers the item's library has enabled:
 
 ```
 POST /Items/RemoteSearch/Series            (or /Movie)
-{ "SearchInfo": { "Name": "Blade Runner 2099" } }
+{ "SearchInfo": { "Name": "Demo Movie 1234" } }
 
 -> [ { "Name": "...", "ProviderIds": { "Tmdb": "171802" },
        "ProductionYear": 2026, "PremiereDate": "...",
@@ -645,9 +645,9 @@ DELETE /Items/{itemId}
   loopback proxy is the portable fallback.
 - **`EnableUserData=true`** is required for progress, watched and favourite
   state. Forgetting it produces a UI that looks empty.
-- **Titles that end in a number.** `Blade Runner 2099` is parsed with
-  production year 2099, and a provider search filtered by that year finds
-  nothing. Search by name when identifying (see Identify above).
+- **Titles that end in a number.** `Demo Movie 1234` is parsed with production
+  year 1234, and a provider search filtered by that year finds nothing. Search
+  by name when identifying (see Identify above).
 - **`Fields`** controls payload size. Ask for `MediaSources` only on playback
   and detail requests, not on every browse page.
 

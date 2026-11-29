@@ -21,6 +21,7 @@ import type {
   ProgressReport,
   QuickConnectStart,
   RemoteMatch,
+  Row,
   SeasonBlock,
   SearchData,
   ServerInfo,
@@ -70,7 +71,7 @@ import {
   subtitleUrl,
   ticks
 } from './profile'
-import { backdropUrl, episodeLabel, isUpcomingEpisode, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
+import { backdropUrl, episodeLabel, kindOf, minutesOf, primaryUrl, thumbUrl, toCard, toPersonCard } from './map'
 import type {
   AuthenticationResult,
   BaseItem,
@@ -133,6 +134,7 @@ export class JellyfinClient {
   private virtualCache: { scope: string; at: number; items: BaseItem[] } | null = null
   private virtualLoad: Promise<BaseItem[]> | null = null
   private playedCache: { scope: string; at: number; items: BaseItem[] } | null = null
+  private calendarRowProvider: (() => Promise<Row | null>) | null = null
 
   constructor(private readonly options: JellyfinClientOptions) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => net.fetch(input, init))
@@ -401,12 +403,6 @@ export class JellyfinClient {
       this.favouritesRow(shapes.favourites).catch(() => [] as Card[])
     ])
     const continueWatching = filterStopped(resume, stopped)
-    const upcomingEpisodes = virtualItems
-      .filter(isUpcomingEpisode)
-      .filter((item) => !item.SeriesId || !stopped.has(item.SeriesId))
-      .sort((a, b) => Date.parse(a.PremiereDate ?? '') - Date.parse(b.PremiereDate ?? ''))
-      .slice(0, 18)
-      .map((item) => toCard(session.serverUrl, item, shapes.upcoming))
     const nextUp = filterStopped(
       nextUpItems.map((item) => toCard(session.serverUrl, item, shapes.nextup)),
       stopped
@@ -434,9 +430,6 @@ export class JellyfinClient {
     if (nextUp.length) {
       rows.push({ id: 'nextup', title: 'Next up', shape: shapes.nextup, items: nextUp.slice(0, 12) })
     }
-    if (upcomingEpisodes.length) {
-      rows.push({ id: 'upcoming', title: 'Upcoming episodes', shape: shapes.upcoming, items: upcomingEpisodes })
-    }
     if (views.length) {
       rows.push({
         id: 'media',
@@ -448,6 +441,11 @@ export class JellyfinClient {
     if (latestMovies.length) rows.push({ id: 'latest-movies', title: 'Recently added movies', shape: shapes['latest-movies'], items: latestMovies })
     if (latestEpisodes.length) rows.push({ id: 'latest-episodes', title: 'Recently added episodes', shape: shapes['latest-episodes'], items: latestEpisodes })
     if (favourites.length) rows.push({ id: 'favourites', title: 'Favourites', shape: shapes.favourites, items: favourites })
+
+    if (settings.calendar.enabled && this.calendarRowProvider) {
+      const row = await withBudget(this.calendarRowProvider(), 250)
+      if (row) rows.push({ ...row, shape: shapes[row.id] ?? row.shape })
+    }
 
     const visible = filterHomeRows(
       rows,
@@ -480,6 +478,80 @@ export class JellyfinClient {
 
   async stoppedItems(): Promise<StoppedItem[]> {
     return this.options.watching.list(this.scope())
+  }
+
+  /** Wired by the calendar service so Home can draw the day strip. */
+  setCalendarRowProvider(provider: (() => Promise<Row | null>) | null): void {
+    this.calendarRowProvider = provider
+  }
+
+  currentServerUrl(): string {
+    return this.requireSession().serverUrl
+  }
+
+  /**
+   * The episodes the library knows in a window: files plus virtual items the
+   * server created for missing and unaired episodes.
+   */
+  async calendarLibraryEpisodes(
+    from: string,
+    to: string
+  ): Promise<{ owned: BaseItem[]; virtual: BaseItem[] }> {
+    const session = this.requireSession()
+    const common = {
+      recursive: true,
+      includeItemTypes: 'Episode',
+      fields: CARD_FIELDS,
+      enableUserData: true,
+      enableImages: true,
+      imageTypeLimit: 1,
+      sortBy: 'PremiereDate',
+      sortOrder: 'Ascending',
+      limit: 500,
+      minPremiereDate: `${from}T00:00:00Z`,
+      maxPremiereDate: `${to}T23:59:59Z`
+    }
+    const [owned, virtual] = await Promise.all([
+      this.request<QueryResult>(
+        session.serverUrl,
+        `/Items${query({ ...common, excludeLocationTypes: 'Virtual' })}`,
+        { token: session.token }
+      ),
+      this.request<QueryResult>(
+        session.serverUrl,
+        `/Items${query({ ...common, locationTypes: 'Virtual' })}`,
+        { token: session.token }
+      )
+    ])
+    return { owned: owned.Items ?? [], virtual: virtual.Items ?? [] }
+  }
+
+  /** TMDb/TVDB/IMDb ids for the series this account can see, for premiere matching. */
+  async calendarSeriesProviders(): Promise<
+    { id: string; name: string; tmdb?: string; tvdb?: string; imdb?: string }[]
+  > {
+    const session = this.requireSession()
+    const result = await this.request<QueryResult>(
+      session.serverUrl,
+      `/Items${query({
+        recursive: true,
+        includeItemTypes: 'Series',
+        fields: 'ProviderIds',
+        enableImages: false,
+        enableUserData: false,
+        limit: 2000
+      })}`,
+      { token: session.token }
+    )
+    return (result.Items ?? [])
+      .filter((item) => Boolean(item.Id))
+      .map((item) => ({
+        id: item.Id as string,
+        name: item.Name ?? 'Series',
+        tmdb: item.ProviderIds?.Tmdb,
+        tvdb: item.ProviderIds?.Tvdb,
+        imdb: item.ProviderIds?.Imdb
+      }))
   }
 
   async cachedHome(): Promise<HomeData | null> {
@@ -1794,5 +1866,25 @@ async function discoverServers(timeoutMs = 1200): Promise<DiscoveredServer[]> {
         finish()
       }
     })
+  })
+}
+
+/**
+ * Await a promise, but never longer than `ms`. The calendar row is optional;
+ * Home must not wait for TMDb to answer.
+ */
+function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(null)
+      }
+    )
   })
 }

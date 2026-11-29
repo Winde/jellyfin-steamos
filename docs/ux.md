@@ -271,8 +271,8 @@ Overview ... See More
 ### 6.3 Episode
 
 ```
-The Traitors ›  (eyebrow link)
-S2E4 · The Invite
+Demo Series ›  (eyebrow link)
+S1E4 · Demo Episode
 48 min · 2025-01-12
 Overview ...
 [ Resume ] [ Start over ] [ View series ] [ ♥ ] [ Mark watched ]
@@ -300,12 +300,12 @@ More from this season
 
 ```
 Fix match
-Choose the right title for "Blade Runner 2099". ...
+Choose the right title for "Demo Movie 1234". ...
 ┌───────────────────────────────┬──────────────────────────────────────┐
-│ ["blade runner 2099"|]        │ [poster] Blade Runner 2099 (2026)    │
+│ ["demo movie 1234"|]          │ [poster] Demo Movie 1234 (2026)      │
 │                               │          TheMovieDb · Current match  │
 │ A B C D E F                   │          Fifty years after ...       │
-│ G H I J K L                   │ [poster] Blade Runner: Black Lotus   │
+│ G H I J K L                   │ [poster] Demo Movie: Alternate       │
 │ M N O P Q R                   │          2021 · TheMovieDb           │
 │ S T U V W X                   │                                      │
 │ Y Z 0 1 2 3                   │                                      │
@@ -364,7 +364,7 @@ Search
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ The Traitors · S2E4 · The Invite                  [Live]     │
+│ Demo Series · S1E4 · Demo Episode                 [Live]     │
 │                                                              │
 │                        video                                 │
 │                                                              │
@@ -541,6 +541,10 @@ Ported from Beacon; these are the invariants every screen must keep.
     gone, focus the screen's first candidate.
 11. The player does not use the focus engine. It has its own explicit
     bar/panel/scrub state machine and `tabIndex={-1}` controls.
+12. Up/down stay in the scroller that holds focus while it still has a row in
+    that direction, so pinned chrome never takes an Up that belongs to a row
+    scrolled out of sight. Down pivots the row it lands on to the top; Up only
+    reveals a row that is off screen, so a row already visible stays put.
 
 ## 11. Control map
 
@@ -551,15 +555,16 @@ Ported from Beacon; these are the invariants every screen must keep.
 | Back | Escape, Backspace, GoBack | B |
 | Menu / player controls | `m` | Y / Start |
 | Search | `/` | rail |
-
-Outside the player, Menu focuses the left rail; inside the player it shows the
-control bar.
+| Previous / next month (calendar) | PageUp / PageDown, `[` / `]` | LB / RB |
 | Seek −10 s / +10 s | player only: ← / → | player: ← / → |
 | Seek −60 s / +60 s | — | LT / RT |
-| Chapter skip | — | LB / RB |
+| Chapter skip (player) | — | LB / RB |
 | Play/pause | MediaPlayPause | A in player |
 | Fullscreen | F11 | — |
 | Quit | Ctrl+Q, Esc/Backspace at root | B at root |
+
+Outside the player, Menu focuses the left rail; inside the player it shows the
+control bar.
 
 Input stops when the window loses focus; held buttons are cleared on blur.
 Typing in a real input suppresses navigation except Escape. Escape, Backspace and

@@ -5,8 +5,10 @@ It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
 A working movie/TV client: connect to a server, browse, search, play, resume,
-choose subtitles/audio/quality, favourite and mark watched. An optional native
-mpv engine adds HDR direct play on SteamOS.
+choose subtitles/audio/quality, favourite and mark watched. It also has a month
+calendar of releases: episodes from your library plus new-series premieres from
+TVmaze (no key), with optional TMDb discovery. An optional native mpv engine adds
+HDR direct play on SteamOS.
 
 ## Run it
 
@@ -148,7 +150,7 @@ prewarm, security and current limits.
 - **Fix match** on a movie or series page searches the library's metadata
   providers and applies the right title: provider ids, metadata and images, with
   seasons and episodes for a series. It searches by name, not the year parsed
-  from the file, so a title like *Blade Runner 2099* (read as year 2099) can
+  from the file, so a title like *Demo Movie 1234* (read as year 1234) can
   still be matched. Administrator action, like Refresh metadata.
 - **Delete** on an item page removes the item and its files from the server for
   every user, after a confirmation that names what goes. The button follows the
@@ -175,8 +177,10 @@ prewarm, security and current limits.
 | Back | Escape, Backspace, GoBack | B |
 | Menu / player controls | `m` | Y / Start |
 | Search | `/` | rail |
+| Previous / next month (calendar) | PageUp / PageDown, `[` / `]` | LB / RB |
 | Seek ±10 s | player ← / → | player ← / → |
 | Seek ±60 s | — | LT / RT |
+| Chapter skip (player) | — | LB / RB |
 | Play/pause | MediaPlayPause | A in player |
 | Fullscreen | F11 | — |
 | Quit | Ctrl+Q, Esc/Backspace at the root | B at the root |

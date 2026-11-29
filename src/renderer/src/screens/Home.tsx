@@ -3,6 +3,7 @@ import type { Card, HomeData } from '@shared/types'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
 import { Row } from '../components/Row'
+import { DayStripRow } from '../calendar/DayStripRow'
 import { ScreenScroll } from '../components/ScreenScroll'
 import { SkeletonRows } from '../components/Skeleton'
 import { RefreshNote } from '../components/RefreshNote'
@@ -11,11 +12,17 @@ import { errorMessage } from '../lib/errors'
 
 interface HomeProps {
   onOpen: (card: Card) => void
+  onOpenCalendar?: (day: string) => void
   refreshKey?: number
   initial?: HomeData
 }
 
-export function Home({ onOpen, refreshKey = 0, initial }: HomeProps): React.JSX.Element | null {
+export function Home({
+  onOpen,
+  onOpenCalendar,
+  refreshKey = 0,
+  initial
+}: HomeProps): React.JSX.Element | null {
   const [retry, setRetry] = useState(0)
   const { data, error, loading, refreshing } = useAsync(
     () => window.jellyfin.catalog.home(),
@@ -64,16 +71,24 @@ export function Home({ onOpen, refreshKey = 0, initial }: HomeProps): React.JSX.
       <RefreshNote refreshing={refreshing} error={error} hasData />
       <ScreenScroll>
         <div className="rows">
-          {data.rows.map((row) => (
-            <Row
-              key={row.id}
-              id={row.id}
-              title={row.title}
-              shape={row.shape}
-              items={row.items}
-              onSelect={onOpen}
-            />
-          ))}
+          {data.rows.map((row) =>
+            row.template === 'day-strip' ? (
+              <DayStripRow
+                key={row.id}
+                row={row}
+                onSelect={(day) => onOpenCalendar?.(day)}
+              />
+            ) : (
+              <Row
+                key={row.id}
+                id={row.id}
+                title={row.title}
+                shape={row.shape}
+                items={row.items}
+                onSelect={onOpen}
+              />
+            )
+          )}
           {!data.rows.length ? <p className="empty">This library has nothing to show yet.</p> : null}
         </div>
       </ScreenScroll>

@@ -21,6 +21,10 @@ import { DelayedSpinner } from './components/ui'
 import { cleanError, errorMessage } from './lib/errors'
 import { Onboarding } from './screens/Onboarding'
 import { Home } from './screens/Home'
+import { Calendar } from './screens/Calendar'
+import { eventCard } from './calendar/card'
+import { EventSheet } from './calendar/EventSheet'
+import type { CalendarEvent } from '@shared/calendar'
 import { Browse } from './screens/Browse'
 import { Favourites } from './screens/Favourites'
 import { Search } from './screens/Search'
@@ -56,6 +60,7 @@ type Route =
   | { name: 'browse'; libraryId?: string }
   | { name: 'favourites' }
   | { name: 'search' }
+  | { name: 'calendar'; day?: string }
   | { name: 'settings'; section: SettingsSection }
   | { name: 'item'; id: string; card?: Card; libraryId?: string }
 
@@ -95,6 +100,8 @@ export default function App(): React.JSX.Element {
   const [deleting, setDeleting] = useState(false)
   const [licences, setLicences] = useState(false)
   const [identify, setIdentify] = useState<IdentifyTarget | null>(null)
+  const [calendarEvent, setCalendarEvent] = useState<CalendarEvent | null>(null)
+  const [calendarPage, setCalendarPage] = useState<{ delta: number; id: number } | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   const [knownUpdate, setKnownUpdate] = useState<UpdateInfo | null>(null)
   const [booted, setBooted] = useState(false)
@@ -110,6 +117,8 @@ export default function App(): React.JSX.Element {
   const deleteReturn = useRef<HTMLElement | null>(null)
   const deletingRef = useRef(false)
   const identifyReturn = useRef<HTMLElement | null>(null)
+  const calendarEventReturn = useRef<HTMLElement | null>(null)
+  const calendarPageId = useRef(0)
   const licencesReturn = useRef<HTMLElement | null>(null)
   const updateReturn = useRef<HTMLElement | null>(null)
   const focusByRoute = useRef(new Map<number, HTMLElement>())
@@ -292,6 +301,64 @@ export default function App(): React.JSX.Element {
     push({ name: 'favourites' })
   }, [push])
 
+  const openCalendar = useCallback(
+    (day?: string) => {
+      setCalendarPage(null)
+      const top = stackRef.current[stackRef.current.length - 1]
+      if (top?.route.name === 'calendar') {
+        if (day && top.route.day !== day) replaceTop({ name: 'calendar', day })
+        return
+      }
+      push({ name: 'calendar', day })
+    },
+    [push, replaceTop]
+  )
+
+  const openCalendarEvent = useCallback((event: CalendarEvent) => {
+    calendarEventReturn.current = getFocused()
+    setCalendarEvent(event)
+  }, [])
+
+  const closeCalendarEvent = useCallback(() => {
+    setCalendarEvent(null)
+    const previous = calendarEventReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  const hideCalendarShow = useCallback(
+    async (event: CalendarEvent) => {
+      const id = event.showId ?? event.seriesId ?? event.id
+      try {
+        await window.jellyfin.calendar.hide({ id, title: event.title })
+        setRefreshKey((key) => key + 1)
+      } catch {
+        // The calendar is a view; a failed hide leaves the list unchanged.
+      }
+      closeCalendarEvent()
+    },
+    [closeCalendarEvent]
+  )
+
+  const toggleCalendarInterest = useCallback(async (event: CalendarEvent, on: boolean) => {
+    try {
+      await window.jellyfin.calendar.setInterest(
+        {
+          id: event.showId ?? event.id,
+          title: event.title,
+          ...(event.ids ? { ids: event.ids } : {})
+        },
+        on
+      )
+      setCalendarEvent((current) =>
+        current && current.id === event.id ? { ...current, interested: on } : current
+      )
+      setRefreshKey((key) => key + 1)
+    } catch {
+      // A local preference; the sheet keeps its optimistic state.
+    }
+  }, [])
+
   const openSettings = useCallback(
     (section?: SettingsSection) => {
       const target = section ?? settingsSection.current
@@ -370,6 +437,12 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return () => window.clearTimeout(refreshFeedback.current)
   }, [])
+
+  useEffect(() => {
+    if (appSettings?.calendar.enabled !== false) return
+    const top = stackRef.current[stackRef.current.length - 1]
+    if (top?.route.name === 'calendar') reset({ name: 'home' })
+  }, [appSettings?.calendar.enabled, reset])
 
   useEffect(() => {
     let cancelled = false
@@ -604,6 +677,18 @@ export default function App(): React.JSX.Element {
       if (action === 'accept' || action === 'back' || action === 'escape') closeLicences()
       return
     }
+    if (calendarEvent) {
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back' || action === 'escape') closeCalendarEvent()
+      return
+    }
     if (action === 'escape') {
       if (player) {
         closePlayer()
@@ -754,6 +839,18 @@ export default function App(): React.JSX.Element {
       case 'search':
         openSearch()
         return
+      case 'prevSection':
+      case 'nextSection': {
+        const top = stackRef.current[stackRef.current.length - 1]
+        if (top?.route.name === 'calendar') {
+          calendarPageId.current += 1
+          setCalendarPage({
+            delta: action === 'prevSection' ? -1 : 1,
+            id: calendarPageId.current
+          })
+        }
+        return
+      }
       default:
         return
     }
@@ -778,7 +875,9 @@ export default function App(): React.JSX.Element {
           : 'browse'
         : current.route.name === 'favourites'
           ? 'favourites'
-          : current.route.name === 'search'
+          : current.route.name === 'calendar'
+            ? 'calendar'
+            : current.route.name === 'search'
             ? 'search'
             : current.route.name === 'settings'
               ? 'settings'
@@ -818,6 +917,7 @@ export default function App(): React.JSX.Element {
         return (
           <Home
             onOpen={openCard}
+            onOpenCalendar={(day) => openCalendar(day)}
             refreshKey={refreshKey}
             initial={route.feed}
           />
@@ -835,6 +935,16 @@ export default function App(): React.JSX.Element {
         return <Favourites onOpen={openCard} refreshKey={refreshKey} />
       case 'search':
         return <Search onOpen={openCard} />
+      case 'calendar':
+        return (
+          <Calendar
+            onOpen={openCard}
+            onShowEvent={openCalendarEvent}
+            initialDay={route.day}
+            refreshKey={refreshKey}
+            pageRequest={calendarPage}
+          />
+        )
       case 'settings':
         return (
           <SettingsScreen
@@ -886,6 +996,8 @@ export default function App(): React.JSX.Element {
             onHome={goHome}
             onBrowse={openBrowse}
             onFavourites={openFavourites}
+            onCalendar={() => openCalendar()}
+            calendarEnabled={appSettings?.calendar.enabled !== false}
             onSearch={openSearch}
             onSettings={() => openSettings()}
             onAccount={() => openSettings('account')}
@@ -951,6 +1063,21 @@ export default function App(): React.JSX.Element {
       ) : null}
 
       {licences ? <LicencesDialog onClose={closeLicences} /> : null}
+
+      {calendarEvent ? (
+        <EventSheet
+          event={calendarEvent}
+          onClose={closeCalendarEvent}
+          onOpen={(event) => {
+            const card = eventCard(event)
+            setCalendarEvent(null)
+            if (card) openCard(card)
+            else closeCalendarEvent()
+          }}
+          onHide={(event) => void hideCalendarShow(event)}
+          onInterest={(event, on) => void toggleCalendarInterest(event, on)}
+        />
+      ) : null}
 
       {identify ? (
         <IdentifyDialog target={identify} onClose={closeIdentify} onMatched={matchChanged} />

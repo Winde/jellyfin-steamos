@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JellyfinApi, LibraryView, SessionInfo, Settings } from '@shared/types'
 import { DEFAULT_HOME_ORDER, defaultWatchingSort } from '@shared/settings'
+import { defaultCalendarSettings } from '@shared/calendar'
 import { setFocused } from '../../nav/focus'
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen'
 
@@ -24,7 +25,8 @@ function baseSettings(): Settings {
     watchingSort: defaultWatchingSort(),
     railLibraries: null,
     hdrMode: 'auto',
-    playerEngine: 'web'
+    playerEngine: 'web',
+    calendar: defaultCalendarSettings()
   }
 }
 

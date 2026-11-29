@@ -1,5 +1,17 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
+import type {
+  CalendarDigest,
+  CalendarDigestDay,
+  CalendarFeed,
+  CalendarHiddenEntry,
+  CalendarInterest,
+  CalendarNetwork,
+  CalendarSettings,
+  CalendarView,
+  SourceStatus
+} from './calendar'
+
 export type CardKind = 'movie' | 'series' | 'episode' | 'season' | 'collection' | 'library' | 'person'
 export type CardShape = 'poster' | 'landscape' | 'wide' | 'square'
 /** Per-Home-row override; library cards remain wide. */
@@ -32,6 +44,9 @@ export interface Row {
   title: string
   shape: CardShape
   items: Card[]
+  /** The calendar's Home row draws day cards instead of media tiles. */
+  template?: 'day-strip'
+  days?: CalendarDigestDay[]
 }
 
 export interface HomeData {
@@ -419,6 +434,8 @@ export interface Settings {
   hdrMode: HdrMode
   /** Playback engine: the in-app Web player or a native mpv process. */
   playerEngine: PlayerEngine
+  /** Release calendar: on/off switch, unit and sources. */
+  calendar: CalendarSettings
 }
 
 export interface JellyfinApi {
@@ -482,6 +499,27 @@ export interface JellyfinApi {
     resume(id: string): Promise<boolean>
     /** Series and movies stopped on this account, newest first. */
     stopped(): Promise<StoppedItem[]>
+  }
+  calendar: {
+    /** Releases between two local days, one card per show per day. */
+    feed(range: { from: string; to: string; view: CalendarView }): Promise<CalendarFeed>
+    /** The next two weeks in Home-row form; null while the first refresh runs. */
+    digest(): Promise<CalendarDigest | null>
+    /** Per-source state for Settings. */
+    sources(): Promise<SourceStatus[]>
+    /** Networks seen in the calendar data, for the Settings toggles. */
+    networks(): Promise<CalendarNetwork[]>
+    /** Series hidden from this account's calendar. */
+    hidden(): Promise<CalendarHiddenEntry[]>
+    hide(entry: CalendarHiddenEntry): Promise<CalendarHiddenEntry[]>
+    unhide(id: string): Promise<CalendarHiddenEntry[]>
+    /** Shows outside the library the viewer wants on Home. */
+    interest(): Promise<CalendarInterest[]>
+    setInterest(entry: CalendarInterest, on: boolean): Promise<CalendarInterest[]>
+    clearCache(): Promise<void>
+    /** Store (or clear, with null) the TMDb key for premieres. */
+    setTmdbKey(key: string | null): Promise<SourceStatus>
+    hasTmdbKey(): Promise<boolean>
   }
   playback: {
     open(itemId: string, options?: PlaybackOptions): Promise<PlaybackData | null>

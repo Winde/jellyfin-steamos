@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, net, screen } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import type { CalendarHiddenEntry, CalendarInterest, CalendarView } from '@shared/calendar'
 import type {
   BrowseSort,
   IdentifyKind,
@@ -14,13 +15,19 @@ import type {
 } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
 import { hdrDisplayFrom } from './display'
+import { CalendarStore } from './calendar/cache'
+import { CalendarHiddenStore } from './calendar/hidden'
+import { CalendarInterestStore } from './calendar/interest'
+import { CalendarService } from './calendar/service'
 import { JellyfinEvents } from './jellyfin/events'
 import { JellyfinClient } from './jellyfin/client'
 import { licencesRoot, readLicences } from './licenses'
 import { registerMockIpc } from './mock'
 import { normalizePrewarmMode, NativePlayer } from './player/native'
+import { SecretStore } from './secrets'
 import { SessionStore } from './session'
 import { SettingsStore } from './settings'
+import { HOME_ROW_LABELS } from '@shared/settings'
 import { currentAppImage, relaunchArgs, Updater } from './updates'
 import { WatchingStore } from './watching'
 
@@ -34,6 +41,10 @@ export const settingsStore = new SettingsStore(userData)
 export const watchingStore = new WatchingStore(userData)
 export const homeStore = new HomeStore(userData)
 export const pageStore = new PageStore(userData)
+export const calendarStore = new CalendarStore(userData)
+export const calendarHidden = new CalendarHiddenStore(userData)
+export const calendarInterest = new CalendarInterestStore(userData)
+export const secretStore = new SecretStore(userData)
 
 export const client = new JellyfinClient({
   session: sessionStore,
@@ -42,6 +53,49 @@ export const client = new JellyfinClient({
   homeStore,
   pageStore,
   progressPath: join(userData(), 'progress-queue.json')
+})
+
+export const calendar = new CalendarService({
+  library: client,
+  settings: settingsStore,
+  store: calendarStore,
+  hidden: calendarHidden,
+  interest: calendarInterest,
+  secrets: secretStore,
+  scope: () => {
+    const session = sessionStore.read()
+    return session ? `${session.serverId}:${session.userId}` : null
+  },
+  stopped: (scope) => watchingStore.ids(scope),
+  fetchImpl: (input, init) => net.fetch(input, init),
+  onReady: () => {
+    // Home asked for a digest before the cache existed; once the first refresh
+    // lands, let the open screens read the row.
+    homeStore.clear()
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('content:changed')
+    }
+  },
+  log: (message) => console.warn(`[calendar] ${message}`)
+})
+
+// Home draws the day strip from the calendar cache. The provider is optional
+// and budgeted, so a slow source can never hold up the first paint.
+client.setCalendarRowProvider(async () => {
+  try {
+    const digest = await calendar.digest()
+    if (!digest) return null
+    return {
+      id: 'upcoming',
+      title: HOME_ROW_LABELS.upcoming,
+      shape: 'poster' as const,
+      template: 'day-strip' as const,
+      items: [],
+      days: digest.days
+    }
+  } catch {
+    return null
+  }
 })
 
 const runtimeRoot = process.env['XDG_RUNTIME_DIR'] || app.getPath('temp')
@@ -69,6 +123,7 @@ const events = new JellyfinEvents({
   onContentChanged: () => {
     homeStore.clear()
     pageStore.clear()
+    calendar.invalidate()
     client.clearContentCache()
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('content:changed')
@@ -164,6 +219,7 @@ export function registerIpc(): void {
   ipcMain.handle('auth:signOut', async () => {
     events.stop()
     await client.signOut()
+    calendar.clearCache()
   })
   ipcMain.handle('auth:servers', () => client.servers())
   ipcMain.handle('auth:addServer', (_event, serverUrl: string) => client.publicInfo(serverUrl))
@@ -197,11 +253,32 @@ export function registerIpc(): void {
   ipcMain.handle('watch:mark', (_event, itemId: string, watched: boolean) =>
     client.markWatched(itemId, watched)
   )
-  ipcMain.handle('watching:stop', (_event, id: string, kind: StoppedKind, title: string) =>
-    client.stopWatching(id, kind, title)
-  )
-  ipcMain.handle('watching:resume', (_event, id: string) => client.resumeWatching(id))
+  ipcMain.handle('watching:stop', (_event, id: string, kind: StoppedKind, title: string) => {
+    calendar.invalidate()
+    return client.stopWatching(id, kind, title)
+  })
+  ipcMain.handle('watching:resume', (_event, id: string) => {
+    calendar.invalidate()
+    return client.resumeWatching(id)
+  })
   ipcMain.handle('watching:stopped', () => client.stoppedItems())
+
+  ipcMain.handle('calendar:feed', (_event, range: { from: string; to: string; view: CalendarView }) =>
+    calendar.feed(range)
+  )
+  ipcMain.handle('calendar:digest', () => calendar.digest())
+  ipcMain.handle('calendar:sources', () => calendar.sources())
+  ipcMain.handle('calendar:networks', () => calendar.networks())
+  ipcMain.handle('calendar:hidden', () => calendar.hidden())
+  ipcMain.handle('calendar:hide', (_event, entry: CalendarHiddenEntry) => calendar.hide(entry))
+  ipcMain.handle('calendar:unhide', (_event, id: string) => calendar.unhide(id))
+  ipcMain.handle('calendar:interest', () => calendar.interest())
+  ipcMain.handle('calendar:setInterest', (_event, entry: CalendarInterest, on: boolean) =>
+    calendar.setInterest(entry, on)
+  )
+  ipcMain.handle('calendar:clearCache', () => calendar.clearCache())
+  ipcMain.handle('calendar:setTmdbKey', (_event, key: string | null) => calendar.setTmdbKey(key))
+  ipcMain.handle('calendar:hasTmdbKey', () => calendar.hasTmdbKey())
 
   ipcMain.handle('playback:open', (_event, itemId: string, options?: PlaybackOptions) =>
     client.playbackInfo(itemId, options)

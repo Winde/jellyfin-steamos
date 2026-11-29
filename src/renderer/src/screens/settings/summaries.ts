@@ -52,6 +52,19 @@ export function homeSummary(settings: Settings, libraries: LibraryView[] | null)
   return `${shelves} · ${countLabel(rail, 'library', 'libraries')} in rail`
 }
 
+export function calendarSummary(settings: Settings): string {
+  const calendar = settings.calendar
+  if (!calendar.enabled) return 'Off'
+  const view =
+    calendar.view === 'premieres'
+      ? 'New series'
+      : calendar.view === 'seasons'
+        ? 'New seasons'
+        : 'All releases'
+  const week = calendar.weekStart === 'sunday' ? 'Sunday' : 'Monday'
+  return `${view} · ${week} start`
+}
+
 export function accountSummary(session: SessionInfo): string {
   const user = session.user?.name ?? 'Not signed in'
   const server = session.server?.name ?? 'No server'
