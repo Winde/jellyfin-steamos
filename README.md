@@ -4,9 +4,9 @@ An unofficial, TV-first Jellyfin client built with Electron, React and TypeScrip
 It borrows the shell, focus model and ten-foot layout of the `beacon-linux`
 reference client, and implements Jellyfin's REST API playback and library model.
 
-**Status: 0.10.0.** A working movie/TV client: connect to a server, browse, search,
-play, resume, choose subtitles/audio/quality, favourite and mark watched. An
-optional native mpv engine adds HDR direct play on SteamOS.
+A working movie/TV client: connect to a server, browse, search, play, resume,
+choose subtitles/audio/quality, favourite and mark watched. An optional native
+mpv engine adds HDR direct play on SteamOS.
 
 ## Run it
 
@@ -93,7 +93,7 @@ disabled when no mpv is found. Steam Deck/TV HDR acceptance is not complete
 yet; see [docs/native-player.md](docs/native-player.md) for controls, HDR,
 prewarm, security and current limits.
 
-## What works in 0.10.0
+## What works
 
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Your shows, Next up, Upcoming episodes, My media,
