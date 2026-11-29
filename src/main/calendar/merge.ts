@@ -54,7 +54,8 @@ function mergeSame(a: CalendarEvent, b: CalendarEvent): CalendarEvent {
     poster: primary.poster ?? secondary.poster,
     image: primary.image ?? secondary.image,
     note: primary.note ?? secondary.note ?? null,
-    status
+    status,
+    importance: Math.max(primary.importance ?? 0, secondary.importance ?? 0)
   }
 }
 

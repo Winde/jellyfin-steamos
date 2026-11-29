@@ -60,6 +60,10 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
   side. Each card carries the poster, title, "2 episodes" / "New series" /
   "Digital release", the network or service, and the status pill. A show with
   several episodes that day is one card, never one card per episode.
+- Releases on the same day are ordered by importance: followed titles first, then
+  the viewer's library, then source popularity (TMDb popularity or TVmaze
+  weight), then status, then title. The most important release gets the large
+  mosaic tile and the first card.
 - Focusing a day updates the side panel immediately. Pressing A on a day moves
   focus into that panel.
 - The first paint is a skeleton of the month grid and the selected-day panel. A
@@ -235,7 +239,8 @@ the card is about its digital release, not about ownership.
 - The count is **releases**, not episodes: two episodes of one show on a day is
   "1 release".
 - Up to two distinct posters per card. A repeat of the same show does not fill
-  both slots.
+  both slots. The two posters are the two most important releases on that day,
+  using the same order as the calendar.
 - A film has no library series, so it appears on Home only when followed with
   **Add to Upcoming**. The My shows + new series switch is about series; it does
   not add every film.

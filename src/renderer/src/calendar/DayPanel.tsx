@@ -1,4 +1,5 @@
 import type { CalendarEvent } from '@shared/calendar'
+import { compareCalendarEvents } from '@shared/calendar'
 import { dayLabel, isToday, statusText } from './dates'
 
 function EventCard({
@@ -69,9 +70,7 @@ export function DayPanel({
 }): React.JSX.Element {
   const count = events.length
   const size = count === 1 ? 'hero' : count <= 3 ? 'medium' : 'small'
-  const ordered = [...events].sort(
-    (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
-  )
+  const ordered = [...events].sort(compareCalendarEvents)
 
   return (
     <aside className="cal-side">

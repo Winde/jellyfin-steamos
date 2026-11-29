@@ -49,6 +49,11 @@ export interface CalendarEvent {
   day: string
   status: CalendarStatus
   sources: CalendarSourceName[]
+  /**
+   * Source popularity: TMDb popularity or TVmaze weight. Higher is more
+   * important when several releases share a day.
+   */
+  importance?: number
   /** The network a premiere belongs to, when a source knows it. */
   service?: { id: string; name: string } | null
   season?: number | null
@@ -249,4 +254,32 @@ export function normalizeCalendarSettings(value: unknown): CalendarSettings {
 /** The statuses a feed should show. An empty list means all of them. */
 export function visibleStatuses(settings: CalendarSettings): Set<CalendarStatus> {
   return new Set(settings.statuses.length ? settings.statuses : CALENDAR_STATUSES)
+}
+
+const STATUS_IMPORTANCE: Record<CalendarStatus, number> = {
+  available: 3,
+  missing: 2,
+  upcoming: 1,
+  outside: 0
+}
+
+/**
+ * Order releases within one day by importance: followed titles, then the
+ * viewer's library, then source popularity (TMDb popularity or TVmaze weight),
+ * then status, then title. Month cells and the selected-day panel use the same
+ * order, so the most important release gets the large mosaic tile and the first
+ * card.
+ */
+export function compareCalendarEvents(a: CalendarEvent, b: CalendarEvent): number {
+  if (a.day !== b.day) return a.day < b.day ? -1 : 1
+  const followed = Number(Boolean(b.interested)) - Number(Boolean(a.interested))
+  if (followed) return followed
+  const library =
+    Number(b.sources.includes('library')) - Number(a.sources.includes('library'))
+  if (library) return library
+  const importance = (b.importance ?? 0) - (a.importance ?? 0)
+  if (importance) return importance
+  const status = STATUS_IMPORTANCE[b.status] - STATUS_IMPORTANCE[a.status]
+  if (status) return status
+  return a.title.localeCompare(b.title)
 }

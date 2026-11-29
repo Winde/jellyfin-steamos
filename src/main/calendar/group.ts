@@ -1,4 +1,5 @@
 import type { CalendarEvent, CalendarStatus, CalendarView } from '@shared/calendar'
+import { compareCalendarEvents } from '@shared/calendar'
 
 const STATUS_RANK: Record<CalendarStatus, number> = {
   available: 3,
@@ -82,6 +83,7 @@ function mergeGroup(list: CalendarEvent[], view: CalendarView): CalendarEvent {
     day: first.day,
     status,
     sources,
+    importance: Math.max(0, ...sorted.map((event) => event.importance ?? 0)),
     service: sorted.find((event) => event.service)?.service ?? null,
     season: premiere?.season ?? seasonStart?.season ?? first.season ?? null,
     episode: earliestEpisode(sorted),
@@ -138,8 +140,5 @@ export function groupByShowPerDay(
 
   return [...groups.values()]
     .map((list) => mergeGroup(list, view))
-    .sort((a, b) => {
-      if (a.day !== b.day) return a.day < b.day ? -1 : 1
-      return a.title.localeCompare(b.title)
-    })
+    .sort(compareCalendarEvents)
 }

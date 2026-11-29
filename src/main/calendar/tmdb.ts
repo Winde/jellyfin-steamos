@@ -10,6 +10,7 @@ interface TmdbShow {
   first_air_date?: string
   poster_path?: string | null
   overview?: string
+  popularity?: number
 }
 
 interface TmdbResponse {
@@ -163,6 +164,7 @@ export class TmdbSource {
               day,
               status: day > today ? 'upcoming' : 'outside',
               sources: ['tmdb'],
+              importance: movie.popularity ?? 0,
               service: null,
               season: null,
               episode: null,
@@ -338,6 +340,7 @@ export class TmdbSource {
           // The merge step turns this into `available` or `upcoming`/`outside`.
           status: 'outside',
           sources: ['tmdb'],
+          importance: show.popularity ?? 0,
           service: { id: networkId, name },
           season: 1,
           episode: 1,

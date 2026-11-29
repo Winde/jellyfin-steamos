@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import type { CalendarEvent, SourceStatus } from '@shared/calendar'
 
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 const MAX_MONTHS = 12
 
 export interface CalendarMonth {

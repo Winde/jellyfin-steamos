@@ -144,6 +144,22 @@ describe('per-day show grouping', () => {
     expect(groupByShowPerDay(events, 'all')).toHaveLength(2)
   })
 
+  it('orders same-day releases by importance', () => {
+    const result = groupByShowPerDay(
+      [
+        movie({ id: 'a', showId: 'movie:a', title: 'In a Holidaze', importance: 2.2 }),
+        movie({ id: 'b', showId: 'movie:b', title: 'LA BOLA NEGRA', importance: 48.7 }),
+        movie({ id: 'c', showId: 'movie:c', title: 'The Man with the Bag', importance: 13.9 })
+      ],
+      'movies'
+    )
+    expect(result.map((item) => item.title)).toEqual([
+      'LA BOLA NEGRA',
+      'The Man with the Bag',
+      'In a Holidaze'
+    ])
+  })
+
   it('keeps the same film on different days as separate cards', () => {
     const result = groupByShowPerDay(
       [

@@ -1,4 +1,5 @@
 import type { CalendarEvent, CalendarWeekStart } from '@shared/calendar'
+import { compareCalendarEvents } from '@shared/calendar'
 import { monthGrid } from '@shared/day'
 import { dayMonth, isToday } from './dates'
 
@@ -35,10 +36,9 @@ export function MonthGrid({
           if (!day) return <span className="month-cell is-blank" key={`blank-${index}`} />
           const events = byDay.get(day) ?? []
           const following = events.some((event) => event.interested)
-          // A followed show is the salient one: put it first in the mosaic.
-          const ordered = [...events].sort(
-            (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
-          )
+          // The most important release is the salient one: put it first in the
+          // mosaic.
+          const ordered = [...events].sort(compareCalendarEvents)
           const preview = ordered.slice(0, 3)
           const more = events.length - preview.length
           const single = preview.length === 1 ? preview[0] : null

@@ -234,13 +234,10 @@ export class CalendarService {
         )
       })
       if (!grouped.length) continue
-      const ordered = [...grouped].sort(
-        (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
-      )
       const images: string[] = []
       const followed: boolean[] = []
       const seen = new Set<string>()
-      for (const event of ordered) {
+      for (const event of grouped) {
         const image = event.poster ?? event.image
         if (!image || seen.has(image)) continue
         seen.add(image)
@@ -253,7 +250,7 @@ export class CalendarService {
         count: grouped.length,
         images,
         followed,
-        following: ordered.filter((event) => event.interested).length
+        following: grouped.filter((event) => event.interested).length
       })
     }
     return days.length ? { days } : null

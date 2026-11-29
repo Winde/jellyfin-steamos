@@ -8,6 +8,7 @@ interface TvMazeShow {
   name?: string
   type?: string
   premiered?: string
+  weight?: number
   network?: { name?: string } | null
   webChannel?: { name?: string } | null
   image?: { medium?: string; original?: string } | null
@@ -102,6 +103,7 @@ export class TvMazeSource {
           day,
           status: 'outside',
           sources: ['tvmaze'],
+          importance: show.weight ?? 0,
           service: service ? { id: `name:${service.toLowerCase()}`, name: service } : null,
           season,
           episode: 1,
