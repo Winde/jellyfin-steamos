@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+- A day card in Home's Upcoming shelf opens a day sheet with every release it
+  counted, instead of jumping to the calendar. The sheet follows the shelf's own
+  rule, so the calendar's saved view cannot leave it empty.
+- Releases in the sheet open their details first, whether they are virtual
+  library items or titles from an external source. **Open episode** /
+  **Open series** opens the library page, **Open in calendar** opens the month,
+  and **Close** returns to the day list. The dialog closes at the same point
+  whichever source the release came from.
+
 ## 1.0.1
 
 - A day opened from Home's Upcoming shelf stays selected in the calendar even
