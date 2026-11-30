@@ -32,6 +32,41 @@ function isPremiere(event: CalendarEvent): boolean {
   return Boolean(event.isPremiere || (event.season === 1 && event.episode === 1))
 }
 
+/**
+ * The first library episode known for each later season. A source's "season
+ * start" is only real when the library has nothing earlier: Jellyfin may number
+ * a season's specials differently (for example E3/E4 before the source's E1),
+ * and the source's E1 is then a duplicate, not a premiere.
+ */
+function librarySeasonFirstDays(events: readonly CalendarEvent[]): Map<string, string> {
+  const days = new Map<string, string>()
+  for (const event of events) {
+    if (!event.itemId) continue
+    const season = event.season ?? 0
+    if (season <= 1) continue
+    const key = `${seriesKey(event)}|s${season}`
+    const known = days.get(key)
+    if (!known || event.day < known) days.set(key, event.day)
+  }
+  return days
+}
+
+/**
+ * A source's season start is stale when the library already has an earlier
+ * episode of that season: Jellyfin may number the season's specials differently,
+ * so the source's E1 is a duplicate of a library episode, not a new season.
+ */
+function isStaleSeasonStart(
+  event: CalendarEvent,
+  libraryDays: ReadonlyMap<string, string>
+): boolean {
+  if (event.itemId) return false
+  const season = event.season ?? 0
+  if (season <= 1 || event.episode !== 1) return false
+  const libraryDay = libraryDays.get(`${seriesKey(event)}|s${season}`)
+  return Boolean(libraryDay && libraryDay < event.day)
+}
+
 function mergeGroup(list: CalendarEvent[], view: CalendarView): CalendarEvent {
   const sorted = [...list].sort((a, b) => {
     if (a.day !== b.day) return a.day < b.day ? -1 : 1
@@ -117,7 +152,9 @@ export function groupByShowPerDay(
   events: readonly CalendarEvent[],
   view: CalendarView
 ): CalendarEvent[] {
+  const libraryDays = librarySeasonFirstDays(events)
   const filtered = events.filter((event) => {
+    if (isStaleSeasonStart(event, libraryDays)) return false
     if (view === 'movies') return event.unit === 'movie'
     if (event.unit === 'movie') return view === 'all'
     if ((event.season ?? 0) === 0) return false

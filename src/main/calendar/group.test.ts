@@ -80,6 +80,55 @@ describe('per-day show grouping', () => {
     expect(result[1]).toMatchObject({ subtitle: 'New season 3', day: '2027-01-05' })
   })
 
+  it('does not call a source season start new when the library has that season earlier', () => {
+    const events = [
+      episode({
+        id: 'library-5',
+        itemId: 'library-5',
+        season: 6,
+        episode: 5,
+        day: '2027-01-20'
+      }),
+      episode({
+        id: 'tvmaze-1',
+        unit: 'series',
+        sources: ['tvmaze'],
+        season: 6,
+        episode: 1,
+        subtitle: 'New season 6',
+        day: '2027-01-21'
+      })
+    ]
+    const all = groupByShowPerDay(events, 'all')
+    expect(all).toHaveLength(1)
+    expect(all[0].day).toBe('2027-01-20')
+    expect(groupByShowPerDay(events, 'seasons')).toHaveLength(0)
+  })
+
+  it('keeps a source season start when the library has no earlier episode of that season', () => {
+    const events = [
+      episode({
+        id: 'library-6',
+        itemId: 'library-6',
+        season: 6,
+        episode: 6,
+        day: '2027-01-24'
+      }),
+      episode({
+        id: 'tvmaze-1',
+        unit: 'series',
+        sources: ['tvmaze'],
+        season: 6,
+        episode: 1,
+        subtitle: 'New season 6',
+        day: '2027-01-21'
+      })
+    ]
+    const source = groupByShowPerDay(events, 'all').find((event) => event.day === '2027-01-21')
+    expect(source).toMatchObject({ subtitle: 'New season 6' })
+    expect(groupByShowPerDay(events, 'seasons')).toHaveLength(1)
+  })
+
   it('keeps only series premieres in the premieres view', () => {
     const result = groupByShowPerDay(
       [

@@ -94,7 +94,19 @@ export function mergeCalendarEvents(
     return { ...event, ids: event.ids ?? { tmdb: show.tmdb, tvdb: show.tvdb, imdb: show.imdb } }
   })
 
-  const external = externalEvents.map((event) => {
+  // A source season start is stale when the library already has an earlier
+  // episode of that season. Jellyfin can number the specials differently, so
+  // the source's E1 is a duplicate of a library episode, not a new season.
+  const librarySeasonDays = new Map<string, string>()
+  for (const event of libraryEvents) {
+    const season = event.season ?? 0
+    if (!event.seriesId || season <= 1) continue
+    const key = `${event.seriesId}|${season}`
+    const known = librarySeasonDays.get(key)
+    if (!known || event.day < known) librarySeasonDays.set(key, event.day)
+  }
+
+  const boundExternal = externalEvents.map((event) => {
     const match =
       (event.ids?.tmdb ? byTmdb.get(event.ids.tmdb) : undefined) ??
       (event.ids?.tvdb ? byTvdb.get(event.ids.tvdb) : undefined) ??
@@ -118,6 +130,14 @@ export function mergeCalendarEvents(
           ? 'Series in your library'
           : 'No episode for this premiere in the library'
     }
+  })
+
+  const external = boundExternal.filter((event) => {
+    if (event.itemId) return true
+    const season = event.season ?? 0
+    if (season <= 1 || event.episode !== 1 || !event.seriesId) return true
+    const libraryDay = librarySeasonDays.get(`${event.seriesId}|${season}`)
+    return !libraryDay || libraryDay >= event.day
   })
 
   const byIdentity = new Map<string, CalendarEvent>()

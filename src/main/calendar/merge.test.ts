@@ -112,6 +112,92 @@ describe('calendar merge', () => {
     })
   })
 
+  it('drops a source season start when the library already has that season earlier', () => {
+    const returning: SeriesRef = {
+      id: 'harbour',
+      name: 'Harbour Lights',
+      tmdb: '9100',
+      tvdb: '910',
+      imdb: 'tt910'
+    }
+    const merged = mergeCalendarEvents(
+      [
+        library({
+          id: 'jellyfin:e5',
+          title: 'Harbour Lights',
+          seriesId: 'harbour',
+          day: '2027-01-20',
+          season: 6,
+          episode: 5
+        }),
+        library({
+          id: 'jellyfin:e6',
+          title: 'Harbour Lights',
+          seriesId: 'harbour',
+          day: '2027-01-24',
+          season: 6,
+          episode: 6
+        })
+      ],
+      [
+        premiere({
+          id: 'tvmaze:910:s6',
+          title: 'Harbour Lights',
+          subtitle: 'New season 6',
+          sources: ['tvmaze'],
+          ids: { tvdb: '910', imdb: 'tt910' },
+          day: '2027-01-21',
+          season: 6,
+          isPremiere: false
+        })
+      ],
+      [returning],
+      '2026-11-30'
+    )
+    expect(merged.map((event) => event.id)).toEqual(['jellyfin:e5', 'jellyfin:e6'])
+  })
+
+  it('keeps a source season start when the library has no earlier episode of that season', () => {
+    const returning: SeriesRef = {
+      id: 'harbour',
+      name: 'Harbour Lights',
+      tmdb: '9100',
+      tvdb: '910',
+      imdb: 'tt910'
+    }
+    const merged = mergeCalendarEvents(
+      [
+        library({
+          id: 'jellyfin:e6',
+          title: 'Harbour Lights',
+          seriesId: 'harbour',
+          day: '2027-01-24',
+          season: 6,
+          episode: 6
+        })
+      ],
+      [
+        premiere({
+          id: 'tvmaze:910:s6',
+          title: 'Harbour Lights',
+          subtitle: 'New season 6',
+          sources: ['tvmaze'],
+          ids: { tvdb: '910', imdb: 'tt910' },
+          day: '2027-01-21',
+          season: 6,
+          isPremiere: false
+        })
+      ],
+      [returning],
+      '2026-11-30'
+    )
+    expect(merged.find((event) => event.id === 'tvmaze:910:s6')).toMatchObject({
+      seriesId: 'harbour',
+      day: '2027-01-21',
+      subtitle: 'New season 6'
+    })
+  })
+
   it('keeps shows with conflicting ids separate', () => {
     const merged = mergeCalendarEvents(
       [],
