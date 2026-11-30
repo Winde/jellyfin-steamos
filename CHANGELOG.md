@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+- A day opened from Home's Upcoming shelf stays selected in the calendar even
+  when the current view or filters have no release on it. It no longer jumps to
+  the month's first release.
+- A source's season start is ignored when the library already has an earlier
+  episode of that season, so a differently numbered season's specials no longer
+  appear as a second, false "new season".
+
 ## 1.0.0
 
 - Jellyfin TV reaches 1.0.
