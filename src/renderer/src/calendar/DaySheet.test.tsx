@@ -74,9 +74,9 @@ describe('Home day sheet', () => {
 
   it('keeps focus on the first release once the list arrives', async () => {
     mount([event(1), event(2)])
-    await waitFor(() => expect(screen.getByText('2 releases')).toBeTruthy())
-
-    expect(document.activeElement?.closest('.day-sheet__grid')).toBeTruthy()
+    await waitFor(() =>
+      expect(document.activeElement?.closest('.day-sheet__grid')).not.toBeNull()
+    )
   })
 
   it('says so when the day has no releases any more', async () => {

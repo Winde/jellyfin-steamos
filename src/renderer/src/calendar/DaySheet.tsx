@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { CalendarEvent } from '@shared/calendar'
 import { SkeletonBlock } from '../components/Skeleton'
 import { ErrorNote } from '../components/ui'
@@ -51,7 +51,7 @@ export function DaySheet({
 
   // Once the list is drawn, land on the first release. A later refresh keeps
   // the viewer where they were unless their card was removed.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!data || !ref.current) return
     const active = document.activeElement as HTMLElement | null
     const inside = Boolean(active?.isConnected && ref.current.contains(active))
