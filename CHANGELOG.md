@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.13.0
+
+- The calendar gains a **Movies** view with US digital release dates from TMDb,
+  and films also appear in All releases. A film appears once, on its first
+  digital date, so a later re-release or streaming pickup does not reappear in
+  another month.
+- Film sheets show the poster, digital date and status, with **Add to Upcoming**
+  and **Hide this title**. Home keeps films off the Upcoming shelf until they are
+  followed, the same as other titles outside the library.
+- Releases that share a day are ordered by importance: followed titles first,
+  then your library, then source popularity (TMDb popularity or TVmaze weight),
+  then status and title. The first card and the large month tile are the notable
+  release, not whatever sorts first alphabetically.
+- The calendar's first paint is a skeleton of the month grid and selected day
+  instead of a spinner. Reloading the same month keeps the current cards on
+  screen with an Updating indicator.
+- Home Upcoming keeps scrolling: reaching the end of the day strip loads the
+  next 28 days in place, with skeleton cards while an uncached month is fetched.
+  Empty stretches are skipped instead of stopping the strip at the first gap.
+
 ## 0.12.1
 
 - Native playback keeps the display awake while a video is playing and releases
