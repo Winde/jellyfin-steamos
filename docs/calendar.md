@@ -73,9 +73,11 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
 - Changing month, view, filters or the Home shelf setting never moves focus away
   from the control that was used.
 - **All** shows every release; **New series** keeps only S01E01 premieres;
-  **New seasons** keeps S02+E01 from TVmaze and from the shows in the library;
-  **Movies** shows US digital release dates for films — rent, buy or streaming —
-  from TMDb. The view is a device default in Settings and a switch on the screen.
+  **New seasons** keeps S02+E01 from TVmaze and from the shows in the library,
+  unless that month's library episodes already include the season earlier;
+  **Movies**
+  shows US digital release dates for films — rent, buy or streaming — from TMDb.
+  The view is a device default in Settings and a switch on the screen.
 - **Filters** opens an inline status panel (in library, missing, coming up, not
   in library) plus each source's state. At least one status stays selected.
 - `‹` / `Today` / `›` page one month. Shoulder buttons (LB/RB) page too, as do
@@ -206,6 +208,11 @@ special: excluded (season 0)
   exists; it does not become "In library" just because the series is.
 - Series-level TMDb entries are normalized to S01E01 and collapse into the
   TVmaze/library episode when it exists.
+- A source's season start is only a new season when the month's library
+  episodes do not already include that season earlier. Jellyfin may number a
+  season's specials differently (for example E3/E4 before the source's E1); the
+  source's E1 is then a duplicate and is dropped, leaving the library's own
+  releases for that season.
 
 ## 5. Status rules
 
@@ -255,7 +262,9 @@ the card is about its digital release, not about ownership.
   leave out, so a dense first window is not skipped. Empty windows are skipped
   automatically; after six empty batches (about half a year) the strip stops
   instead of walking years of calendar.
-- Selecting a card opens the calendar at that month and day.
+- Selecting a card opens the calendar at that month and day. That day stays
+  selected even when the calendar's view or filters have no release on it, so
+  the strip never opens on a different date than the card the viewer chose.
 
 ## 7. Settings
 
@@ -386,10 +395,12 @@ interface JellyfinApi {
 
 - `src/shared/day.test.ts` — day arithmetic, month grids, month keys, ranges.
 - `src/main/calendar/group.test.ts` — one card per show per day, premieres only,
-  later-season starts, duplicate premieres, status priority, specials, and films
-  kept separate from series.
+  later-season starts, a source season start the library already has earlier,
+  duplicate premieres, status priority, specials, and films kept separate from
+  series.
 - `src/main/calendar/merge.test.ts` — one event across two sources, library
-  binding, conflicting ids kept apart, date precedence, library-only dates.
+  binding, conflicting ids kept apart, date precedence, library-only dates, and
+  a stale source season start dropped once the library has that season earlier.
 - `src/main/calendar/service.test.ts` — per-month grouping, sparse days, status
   filters, hidden/stopped, sparse digest, batch cursors, month cache reuse,
   TVmaze keyless premieres, TMDb failure isolation, an interested show joining
@@ -401,8 +412,9 @@ interface JellyfinApi {
 - `src/renderer/src/calendar/DayPanel.test.tsx` — all releases rendered with no
   "+N more", and the one/two/three-card scaling.
 - `src/renderer/src/screens/Calendar.test.tsx` — current month fetch, one card
-  per show, New series refetch, Movies tab and film sheet, bumper month paging,
-  pager/menu focus, no released strip.
+  per show, a Home day kept selected when this view has no release on it, New
+  series refetch, Movies tab and film sheet, bumper month paging, pager/menu
+  focus, no released strip.
 
 ## 12. Attribution
 

@@ -143,18 +143,24 @@ export function Calendar({
   const showSkeleton = !loaded && !(feed.error && feed.data)
 
   // On a month or view change, never leave the panel on an empty day when the
-  // month has releases. A deliberate move to an empty day is kept.
+  // month has releases. A deliberate move to an empty day is kept, and a day
+  // opened from Home is deliberate too: keep it even when this view or the
+  // filters leave it empty instead of jumping to the month's first release.
   const ensured = useRef('')
+  const keepInitialDay = useRef(Boolean(initialDay))
   useEffect(() => {
-    if (!feed.data) return
+    if (!feed.data || !calendar || !loaded) return
     const key = `${feed.data.from}:${feed.data.to}:${feed.data.view}`
     if (ensured.current === key) return
     ensured.current = key
+    const keep = keepInitialDay.current && selected === initialDay
+    keepInitialDay.current = false
+    if (keep) return
     if (!(byDay.get(selected) ?? []).length) {
       const first = feed.data.days[0]?.day
       if (first) setSelected(first)
     }
-  }, [feed.data, byDay, selected])
+  }, [feed.data, byDay, selected, calendar, initialDay, loaded])
 
   useEffect(() => {
     if (!pageRequest) return

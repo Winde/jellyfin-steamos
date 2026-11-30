@@ -110,7 +110,8 @@ function settings(): Settings {
 
 function mount(
   feedImpl: (range: { from: string; to: string; view: CalendarFeed['view'] }) => Promise<CalendarFeed> =
-    async (range) => feed(range.view)
+    async (range) => feed(range.view),
+  initialDay?: string
 ) {
   const onOpen = vi.fn((_card: Card) => undefined)
   const onShowEvent = vi.fn((_event: CalendarEvent) => undefined)
@@ -136,7 +137,9 @@ function mount(
       hasTmdbKey: async () => false
     }
   } as unknown as JellyfinApi
-  const view = render(<Calendar onOpen={onOpen} onShowEvent={onShowEvent} />)
+  const view = render(
+    <Calendar onOpen={onOpen} onShowEvent={onShowEvent} initialDay={initialDay} />
+  )
   return { onOpen, onShowEvent, set, calls, rerender: view.rerender }
 }
 
@@ -202,6 +205,34 @@ describe('Calendar month screen', () => {
       to: monthEnd(monthKey(TODAY)),
       view: 'all'
     })
+  })
+
+  it('keeps the day chosen on Home when this view has no release there', async () => {
+    const day = monthStart(monthKey(TODAY))
+    const releaseDay = addDays(day, 2)
+    const release: CalendarEvent = {
+      ...ashfall,
+      id: 'show:series-1:release',
+      day: releaseDay
+    }
+    mount(
+      async (range) => ({
+        from: range.from,
+        to: range.to,
+        view: range.view,
+        days: [{ day: releaseDay, events: [release] }],
+        sources: feed('all').sources,
+        generatedAt: new Date().toISOString(),
+        stale: false
+      }),
+      day
+    )
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-day="${day}"]`)?.classList.contains('is-selected')
+      ).toBe(true)
+    )
   })
 
   it('shows one card per show in the day panel and opens it', async () => {
