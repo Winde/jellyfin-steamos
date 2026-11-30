@@ -274,7 +274,25 @@ function calendarEvents(): CalendarEvent[] {
       episode: 1,
       isPremiere: true,
       episodeCount: 1
-    }
+    },
+    ...([32, 33, 61, 90] as const).map(
+      (offset, index): CalendarEvent => ({
+        id: `jellyfin:episode-future-${index + 1}`,
+        showId: index % 2 ? 'series-3' : 'series-2',
+        unit: 'episode',
+        title: index % 2 ? 'Orbital' : 'The Marlow Files',
+        subtitle: index % 2 ? `S3E${index + 3}` : `S2E${index + 2}`,
+        seriesId: index % 2 ? 'series-3' : 'series-2',
+        itemId: `episode-future-${index + 1}`,
+        ...source(index),
+        day: addDays(today, offset),
+        status: 'upcoming',
+        sources: ['library'],
+        season: index % 2 ? 3 : 2,
+        episode: index + 2,
+        note: 'Not aired yet'
+      })
+    )
   ]
 }
 
@@ -315,7 +333,10 @@ function mockFeed(range: { from: string; to: string; view: CalendarView }): Cale
   }
 }
 
-function mockDigest(includePremieres = false): CalendarDigest {
+function mockDigest(
+  includePremieres = false,
+  from = localDay()
+): CalendarDigest {
   const all = calendarEvents()
     .filter((event) => !event.showId || !hiddenShows.has(event.showId))
     .map((event) => (isInterested(event) ? { ...event, interested: true } : event))
@@ -324,15 +345,19 @@ function mockDigest(includePremieres = false): CalendarDigest {
     : all.filter(
         (event) => Boolean(event.seriesId) || event.sources.includes('library') || event.interested
       )
-  const today = localDay()
   const days: CalendarDigest['days'] = []
-  for (let index = 0; index < 14; index += 1) {
-    const day = addDays(today, index)
+  let next: string | null = null
+  for (let index = 0; index < 28; index += 1) {
+    const day = addDays(from, index)
     const grouped = groupByShowPerDay(
       events.filter((event) => event.day === day),
       'all'
     )
     if (!grouped.length) continue
+    if (days.length >= 14) {
+      next = day
+      break
+    }
     const ordered = [...grouped].sort(
       (a, b) => Number(Boolean(b.interested)) - Number(Boolean(a.interested))
     )
@@ -355,7 +380,7 @@ function mockDigest(includePremieres = false): CalendarDigest {
       following: ordered.filter((event) => event.interested).length
     })
   }
-  return { days }
+  return { days, next: next ?? addDays(from, 28) }
 }
 
 // Metadata-only placeholders: one already aired and missing, two not aired yet.
@@ -404,7 +429,7 @@ const home: HomeData = {
     { id: 'continue', title: 'Continue watching', shape: 'landscape', items: continueWatching },
     { id: 'watching', title: 'Your shows', shape: 'poster', items: watching },
     { id: 'nextup', title: 'Next up', shape: 'landscape', items: episodes.slice(2) },
-    { id: 'upcoming', title: 'Upcoming', shape: 'poster', template: 'day-strip', items: [], days: mockDigest().days },
+    { id: 'upcoming', title: 'Upcoming', shape: 'poster', template: 'day-strip', items: [], days: [] },
     {
       id: 'media',
       title: 'My media',
@@ -429,7 +454,7 @@ function visibleHome(): HomeData {
   return {
     rows: home.rows
       .map((row) => {
-        if (row.template === 'day-strip') return { ...row, days: upcoming.days }
+        if (row.template === 'day-strip') return { ...row, days: upcoming.days, nextDay: upcoming.next }
         return {
           ...row,
           items: row.items.filter((item) => {
@@ -636,6 +661,9 @@ export function registerMockIpc(): void {
     mockFeed(range)
   )
   ipcMain.handle('calendar:digest', () => mockDigest())
+  ipcMain.handle('calendar:digestPage', (_event, from: string) =>
+    mockDigest(currentSettings.calendar.homePremieres, from)
+  )
   ipcMain.handle('calendar:sources', () => mockSources())
   ipcMain.handle('calendar:networks', () => {
     const counts = new Map<string, { name: string; count: number }>()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- Jellyfin TV reaches 1.0.
+- Home's Upcoming shelf keeps scrolling: reaching the end of the day strip loads
+  the next 28 days in place, with skeleton cards while an uncached month is
+  fetched. The cursor starts at the first day the previous batch left out, and
+  quiet stretches are skipped instead of ending the strip at the first gap.
+
 ## 0.13.0
 
 - The calendar gains a **Movies** view with US digital release dates from TMDb,
@@ -16,9 +24,6 @@
 - The calendar's first paint is a skeleton of the month grid and selected day
   instead of a spinner. Reloading the same month keeps the current cards on
   screen with an Updating indicator.
-- Home Upcoming keeps scrolling: reaching the end of the day strip loads the
-  next 28 days in place, with skeleton cards while an uncached month is fetched.
-  Empty stretches are skipped instead of stopping the strip at the first gap.
 
 ## 0.12.1
 

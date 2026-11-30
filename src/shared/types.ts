@@ -47,6 +47,8 @@ export interface Row {
   /** The calendar's Home row draws day cards instead of media tiles. */
   template?: 'day-strip'
   days?: CalendarDigestDay[]
+  /** First day of the next day-card batch, for the strip's endless scroll. */
+  nextDay?: string
 }
 
 export interface HomeData {
@@ -505,6 +507,8 @@ export interface JellyfinApi {
     feed(range: { from: string; to: string; view: CalendarView }): Promise<CalendarFeed>
     /** The next two weeks in Home-row form; null while the first refresh runs. */
     digest(): Promise<CalendarDigest | null>
+    /** The next day-card batch for Home's Upcoming strip. Waits for an uncached month. */
+    digestPage(from: string): Promise<CalendarDigest | null>
     /** Per-source state for Settings. */
     sources(): Promise<SourceStatus[]>
     /** Networks seen in the calendar data, for the Settings toggles. */

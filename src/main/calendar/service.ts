@@ -192,31 +192,68 @@ export class CalendarService {
 
   /**
    * The Home shelf reads months it already has. Missing or stale months start a
-   * refresh in the background; Home never waits for TVmaze or TMDb.
+   * refresh in the background; Home never waits for TVmaze or TMDb. `next` is
+   * the first day a later batch should ask for.
    */
   async digest(): Promise<CalendarDigest | null> {
+    return this.digestFrom({ waitForMissing: false })
+  }
+
+  /**
+   * The next day-card batch for Home's Upcoming strip. Unlike the first read,
+   * this one waits for a month that is not cached yet: the viewer reached the
+   * end of the strip and is looking at its skeletons.
+   */
+  async digestPage(from: string): Promise<CalendarDigest | null> {
+    const today = localDay(this.now())
+    const start = isDay(from) && from >= today ? from : today
+    return this.digestFrom({ from: start, waitForMissing: true })
+  }
+
+  private async digestFrom(options: {
+    from?: string
+    waitForMissing: boolean
+  }): Promise<CalendarDigest | null> {
     const scope = this.options.scope()
     const settings = this.options.settings.get()
     if (!scope || !settings.calendar.enabled) return null
     const today = localDay(this.now())
-    const end = addDays(today, DIGEST_WINDOW_DAYS - 1)
-    const keys = monthKeysBetween(today, end)
+    const from = options.from ?? today
+    const to = addDays(from, DIGEST_WINDOW_DAYS - 1)
+    const keys = monthKeysBetween(from, to)
     const cached = new Map<string, CalendarMonth>()
+    const awaiting: Promise<void>[] = []
 
     for (const key of keys) {
       const month = this.options.store.month(scope, key)
       if (month) cached.set(key, month)
       if (!month || Date.now() - month.savedAt > MONTH_CACHE_MS) {
         const flight = this.flightKey(scope, key)
-        this.pendingNotify.add(flight)
-        void this.refreshMonth(scope, key, settings).catch(() => undefined)
+        if (options.waitForMissing && !month) {
+          // A batch the viewer asked for can wait; a source failure must not
+          // hold up the rest of the strip.
+          awaiting.push(
+            this.refreshMonth(scope, key, settings)
+              .then((refreshed) => {
+                cached.set(key, refreshed)
+              })
+              .catch(() => undefined)
+          )
+        } else {
+          // The first paint never waits. Once the refresh lands, Home hears
+          // `onReady` and reads the row again.
+          this.pendingNotify.add(flight)
+          void this.refreshMonth(scope, key, settings).catch(() => undefined)
+        }
       }
     }
+    if (awaiting.length) await Promise.all(awaiting)
     if (!cached.size) return null
 
     const days: CalendarDigest['days'] = []
-    for (let index = 0; index < DIGEST_WINDOW_DAYS && days.length < DIGEST_MAX_DAYS; index += 1) {
-      const day = addDays(today, index)
+    let next: string | null = null
+    for (let index = 0; index < DIGEST_WINDOW_DAYS; index += 1) {
+      const day = addDays(from, index)
       const month = cached.get(day.slice(0, 7))
       if (!month) continue
       const events = this.annotate(
@@ -234,6 +271,10 @@ export class CalendarService {
         )
       })
       if (!grouped.length) continue
+      if (days.length >= DIGEST_MAX_DAYS) {
+        next = day
+        break
+      }
       const images: string[] = []
       const followed: boolean[] = []
       const seen = new Set<string>()
@@ -253,7 +294,8 @@ export class CalendarService {
         following: grouped.filter((event) => event.interested).length
       })
     }
-    return days.length ? { days } : null
+    if (!next) next = addDays(from, DIGEST_WINDOW_DAYS)
+    return { days, next }
   }
 
   async sources(): Promise<SourceStatus[]> {

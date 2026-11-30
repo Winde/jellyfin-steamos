@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CalendarSettings } from '@shared/calendar'
 import { defaultCalendarSettings } from '@shared/calendar'
-import { addDays, localDay } from '@shared/day'
+import { addDays, localDay, monthEnd, monthKey, monthStart } from '@shared/day'
 import { DEFAULT_HOME_ORDER, defaultWatchingSort } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import type { BaseItem } from '../jellyfin/types'
@@ -153,9 +153,10 @@ function service(
   settings: Settings,
   secrets = fakeSecrets(null),
   fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>,
-  stopped: ReadonlySet<string> = new Set()
+  stopped: ReadonlySet<string> = new Set(),
+  lib: CalendarLibrary = library
 ): CalendarService {  return new CalendarService({
-    library,
+    library: lib,
     settings: { get: () => settings },
     store,
     hidden,
@@ -275,6 +276,69 @@ describe('calendar service', () => {
     expect(digest?.days.every((day) => day.count > 0)).toBe(true)
     expect(digest?.days.find((day) => day.day === TODAY)?.count).toBe(1)
     expect(digest?.days.every((day) => day.images.length <= 2)).toBe(true)
+  })
+
+  it('extends the Home digest in batches and waits for the next month', async () => {
+    const far = addDays(TODAY, 40)
+    const farLibrary: CalendarLibrary = {
+      ...library,
+      calendarLibraryEpisodes: async (from, to) => {
+        const items = [
+          episode({ Id: 'home-today', PremiereDate: `${TODAY}T00:00:00Z` }),
+          episode({
+            Id: 'home-far',
+            LocationType: 'Virtual',
+            PremiereDate: `${far}T00:00:00Z`
+          })
+        ].filter((item) => {
+          const day = item.PremiereDate?.slice(0, 10) ?? ''
+          return day >= from && day <= to
+        })
+        return {
+          owned: items.filter((item) => item.LocationType !== 'Virtual'),
+          virtual: items.filter((item) => item.LocationType === 'Virtual')
+        }
+      }
+    }
+    const instance = service(baseSettings(), fakeSecrets(null), undefined, new Set(), farLibrary)
+    const key = monthKey(TODAY)
+    await instance.feed({ from: monthStart(key), to: monthEnd(key), view: 'all' })
+
+    const first = await instance.digest()
+    expect(first?.days.map((day) => day.day)).toContain(TODAY)
+    expect(first?.days.map((day) => day.day)).not.toContain(far)
+    expect(first?.next).toBe(addDays(TODAY, 28))
+
+    const page = await instance.digestPage(first!.next)
+    expect(page?.days.map((day) => day.day)).toContain(far)
+    expect(page?.next && page.next > far).toBe(true)
+  })
+
+  it('points the digest cursor at the first day it had to omit', async () => {
+    const futureLibrary: CalendarLibrary = {
+      ...library,
+      calendarLibraryEpisodes: async (from, to) => {
+        const items = Array.from({ length: 16 }, (_, index) =>
+          episode({
+            Id: `limit-${index}`,
+            LocationType: 'Virtual',
+            PremiereDate: `${addDays(TODAY, index)}T00:00:00Z`,
+            IndexNumber: index + 1
+          })
+        ).filter((item) => {
+          const day = item.PremiereDate?.slice(0, 10) ?? ''
+          return day >= from && day <= to
+        })
+        return { owned: [], virtual: items }
+      }
+    }
+    const instance = service(baseSettings(), fakeSecrets(null), undefined, new Set(), futureLibrary)
+    await instance.feed({ ...MONTH, view: 'all' })
+
+    const digest = await instance.digest()
+    expect(digest?.days).toHaveLength(14)
+    expect(digest?.days[13].day).toBe(addDays(TODAY, 13))
+    expect(digest?.next).toBe(addDays(TODAY, 14))
   })
 
   it('keeps new series off the Home digest unless asked', async () => {

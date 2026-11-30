@@ -91,7 +91,8 @@ client.setCalendarRowProvider(async () => {
       shape: 'poster' as const,
       template: 'day-strip' as const,
       items: [],
-      days: digest.days
+      days: digest.days,
+      nextDay: digest.next
     }
   } catch {
     return null
@@ -268,6 +269,7 @@ export function registerIpc(): void {
     calendar.feed(range)
   )
   ipcMain.handle('calendar:digest', () => calendar.digest())
+  ipcMain.handle('calendar:digestPage', (_event, from: string) => calendar.digestPage(from))
   ipcMain.handle('calendar:sources', () => calendar.sources())
   ipcMain.handle('calendar:networks', () => calendar.networks())
   ipcMain.handle('calendar:hidden', () => calendar.hidden())

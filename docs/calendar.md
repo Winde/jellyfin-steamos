@@ -248,6 +248,13 @@ the card is about its digital release, not about ownership.
   months only and is budgeted at **250 ms** inside `JellyfinClient.home()`. A
   missing month starts a background refresh and returns no row for that paint;
   the next Home read shows it.
+- **Endless scroll.** Focusing one of the last three day cards, or scrolling
+  near the right edge, asks for the next 28-day batch. Four skeleton cards stay
+  in the strip while a month that was never cached is fetched; the batch then
+  replaces them. The cursor starts at the first day the previous batch had to
+  leave out, so a dense first window is not skipped. Empty windows are skipped
+  automatically; after six empty batches (about half a year) the strip stops
+  instead of walking years of calendar.
 - Selecting a card opens the calendar at that month and day.
 
 ## 7. Settings
@@ -306,6 +313,7 @@ interface JellyfinApi {
   calendar: {
     feed(range: { from: string; to: string; view: 'all' | 'premieres' | 'seasons' | 'movies' }): Promise<CalendarFeed>
     digest(): Promise<CalendarDigest | null>
+    digestPage(from: string): Promise<CalendarDigest | null>
     sources(): Promise<SourceStatus[]>
     hidden(): Promise<CalendarHiddenEntry[]>
     hide(entry: CalendarHiddenEntry): Promise<CalendarHiddenEntry[]>
@@ -321,10 +329,10 @@ interface JellyfinApi {
 ```
 
 `CalendarFeed.days` is sparse: it contains only days with events. Channels are
-`calendar:feed`, `calendar:digest`, `calendar:sources`, `calendar:networks`,
-`calendar:hidden`, `calendar:hide`, `calendar:unhide`, `calendar:interest`,
-`calendar:setInterest`, `calendar:clearCache`, `calendar:setTmdbKey`,
-`calendar:hasTmdbKey`.
+`calendar:feed`, `calendar:digest`, `calendar:digestPage`, `calendar:sources`,
+`calendar:networks`, `calendar:hidden`, `calendar:hide`, `calendar:unhide`,
+`calendar:interest`, `calendar:setInterest`, `calendar:clearCache`,
+`calendar:setTmdbKey`, `calendar:hasTmdbKey`.
 
 ### Files
 
@@ -359,8 +367,9 @@ interface JellyfinApi {
   be rental, purchase or streaming. It is not the later subscription date and
   names no service. A film outside the top 60 by popularity for the month can be
   missing. A TMDb key is required; the series key is reused.
-- **Home window.** Upcoming covers 28 days. A followed show outside that window
-  appears when its date enters it; the calendar and its ★ show it now.
+- **Home window.** Upcoming starts with 28 days and extends in 28-day batches as
+  the strip is scrolled; a followed show appears when its date reaches the
+  loaded part of the strip. The calendar and its ★ show it immediately.
 - **TMDb caps.** One discover page per network for series (20 titles); up to
   three pages per month for films (60 candidates before release-date filtering).
 - **Library matching cap.** 2,000 series with provider ids.
@@ -382,10 +391,13 @@ interface JellyfinApi {
 - `src/main/calendar/merge.test.ts` — one event across two sources, library
   binding, conflicting ids kept apart, date precedence, library-only dates.
 - `src/main/calendar/service.test.ts` — per-month grouping, sparse days, status
-  filters, hidden/stopped, sparse digest, month cache reuse, TVmaze keyless
-  premieres, TMDb failure isolation, an interested show joining Home while the
-  shelf stays "My shows only", and a film on its first digital date with
-  theatrical-only and re-release dates dropped.
+  filters, hidden/stopped, sparse digest, batch cursors, month cache reuse,
+  TVmaze keyless premieres, TMDb failure isolation, an interested show joining
+  Home while the shelf stays "My shows only", and a film on its first digital
+  date with theatrical-only and re-release dates dropped.
+- `src/renderer/src/calendar/DayStripRow.test.tsx` — skeleton cards while a
+  batch loads, focus-near-the-end prefetch, empty-window skipping, and the focus
+  handoff from a loading card to the first new day.
 - `src/renderer/src/calendar/DayPanel.test.tsx` — all releases rendered with no
   "+N more", and the one/two/three-card scaling.
 - `src/renderer/src/screens/Calendar.test.tsx` — current month fetch, one card

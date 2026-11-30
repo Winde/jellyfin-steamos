@@ -97,6 +97,11 @@ export interface CalendarDigestDay {
 
 export interface CalendarDigest {
   days: CalendarDigestDay[]
+  /**
+   * The first day a later batch should ask for. Home's Upcoming strip reads a
+   * window at a time, so the cursor continues past the last day it rendered.
+   */
+  next: string
 }
 
 export type SourceState = 'ready' | 'off' | 'error'
