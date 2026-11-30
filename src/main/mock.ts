@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron'
 import { defaultWatchingSort } from '@shared/settings'
 import { defaultCalendarSettings } from '@shared/calendar'
 import type {
+  CalendarDay,
   CalendarDigest,
   CalendarEvent,
   CalendarFeed,
@@ -333,18 +334,30 @@ function mockFeed(range: { from: string; to: string; view: CalendarView }): Cale
   }
 }
 
-function mockDigest(
-  includePremieres = false,
-  from = localDay()
-): CalendarDigest {
+function homeMockEvents(includePremieres: boolean): CalendarEvent[] {
   const all = calendarEvents()
     .filter((event) => !event.showId || !hiddenShows.has(event.showId))
     .map((event) => (isInterested(event) ? { ...event, interested: true } : event))
-  const events = includePremieres
+  return includePremieres
     ? all
     : all.filter(
         (event) => Boolean(event.seriesId) || event.sources.includes('library') || event.interested
       )
+}
+
+function mockDay(day: string): CalendarDay | null {
+  const events = groupByShowPerDay(
+    homeMockEvents(currentSettings.calendar.homePremieres).filter((event) => event.day === day),
+    'all'
+  )
+  return events.length ? { day, events } : null
+}
+
+function mockDigest(
+  includePremieres = false,
+  from = localDay()
+): CalendarDigest {
+  const events = homeMockEvents(includePremieres)
   const days: CalendarDigest['days'] = []
   let next: string | null = null
   for (let index = 0; index < 28; index += 1) {
@@ -664,6 +677,7 @@ export function registerMockIpc(): void {
   ipcMain.handle('calendar:digestPage', (_event, from: string) =>
     mockDigest(currentSettings.calendar.homePremieres, from)
   )
+  ipcMain.handle('calendar:day', (_event, day: string) => mockDay(day))
   ipcMain.handle('calendar:sources', () => mockSources())
   ipcMain.handle('calendar:networks', () => {
     const counts = new Map<string, { name: string; count: number }>()

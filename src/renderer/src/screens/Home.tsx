@@ -12,14 +12,14 @@ import { errorMessage } from '../lib/errors'
 
 interface HomeProps {
   onOpen: (card: Card) => void
-  onOpenCalendar?: (day: string) => void
+  onOpenDay?: (day: string) => void
   refreshKey?: number
   initial?: HomeData
 }
 
 export function Home({
   onOpen,
-  onOpenCalendar,
+  onOpenDay,
   refreshKey = 0,
   initial
 }: HomeProps): React.JSX.Element | null {
@@ -76,7 +76,7 @@ export function Home({
               <DayStripRow
                 key={row.id}
                 row={row}
-                onSelect={(day) => onOpenCalendar?.(day)}
+                onSelect={(day) => onOpenDay?.(day)}
               />
             ) : (
               <Row

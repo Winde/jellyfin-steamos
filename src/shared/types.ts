@@ -1,6 +1,7 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
 import type {
+  CalendarDay,
   CalendarDigest,
   CalendarDigestDay,
   CalendarFeed,
@@ -509,6 +510,11 @@ export interface JellyfinApi {
     digest(): Promise<CalendarDigest | null>
     /** The next day-card batch for Home's Upcoming strip. Waits for an uncached month. */
     digestPage(from: string): Promise<CalendarDigest | null>
+    /**
+     * One Home day with the releases its card counted. Reads the cached month
+     * only; null when the calendar is off or the month is not cached.
+     */
+    day(day: string): Promise<CalendarDay | null>
     /** Per-source state for Settings. */
     sources(): Promise<SourceStatus[]>
     /** Networks seen in the calendar data, for the Settings toggles. */

@@ -270,6 +270,7 @@ export function registerIpc(): void {
   )
   ipcMain.handle('calendar:digest', () => calendar.digest())
   ipcMain.handle('calendar:digestPage', (_event, from: string) => calendar.digestPage(from))
+  ipcMain.handle('calendar:day', (_event, day: string) => calendar.dayView(day))
   ipcMain.handle('calendar:sources', () => calendar.sources())
   ipcMain.handle('calendar:networks', () => calendar.networks())
   ipcMain.handle('calendar:hidden', () => calendar.hidden())

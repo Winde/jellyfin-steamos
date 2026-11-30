@@ -90,7 +90,7 @@ calendar" shelf; when the feature is off, Home has no Upcoming row.
 |---|---|
 | Episode with a file or a virtual placeholder | Episode page (Play only when a file exists) |
 | A day card for a show with several episodes, or a premiere | Series page |
-| Title outside the library, or a film | Detail sheet: poster, network or digital date, status, **Add to Upcoming**, **Hide this title**, Close |
+| Title outside the library, or a film | Detail sheet: poster, network or digital date, status, **Add to Upcoming**, **Open in calendar**, **Hide this title**, Close |
 
 `Hide this title` is local and reversible in Settings → Calendar → Hidden titles.
 It never marks anything watched. **Add to Upcoming** is local too: it marks the
@@ -262,9 +262,21 @@ the card is about its digital release, not about ownership.
   leave out, so a dense first window is not skipped. Empty windows are skipped
   automatically; after six empty batches (about half a year) the strip stops
   instead of walking years of calendar.
-- Selecting a card opens the calendar at that month and day. That day stays
-  selected even when the calendar's view or filters have no release on it, so
-  the strip never opens on a different date than the card the viewer chose.
+- Selecting a card opens a **day sheet** with every release the card counted.
+  The sheet uses the shelf's own rule (My shows only, plus followed titles, with
+  the same status and network filters that produced the card), not the
+  calendar's saved view. Switching the calendar to New series or Movies can
+  therefore never leave it empty on a day the card showed.
+- Every release in the day sheet opens the same **details sheet** inside it,
+  whether it is a virtual library episode or a title from an external source.
+  The first click never closes the day sheet. From the details sheet:
+  **Open episode** / **Open series** opens the library page, and **Open in
+  calendar** opens that month and day; either closes the day sheet and
+  navigates. **Close** returns to the day list. This keeps the dialog depth the
+  same whichever source the release came from.
+- The day sheet's own **Open in calendar** goes straight to the month view
+  without opening a title first. Closing the day sheet returns focus to the card
+  that was opened.
 
 ## 7. Settings
 
@@ -323,6 +335,7 @@ interface JellyfinApi {
     feed(range: { from: string; to: string; view: 'all' | 'premieres' | 'seasons' | 'movies' }): Promise<CalendarFeed>
     digest(): Promise<CalendarDigest | null>
     digestPage(from: string): Promise<CalendarDigest | null>
+    day(day: string): Promise<CalendarDay | null>
     sources(): Promise<SourceStatus[]>
     hidden(): Promise<CalendarHiddenEntry[]>
     hide(entry: CalendarHiddenEntry): Promise<CalendarHiddenEntry[]>
@@ -338,10 +351,10 @@ interface JellyfinApi {
 ```
 
 `CalendarFeed.days` is sparse: it contains only days with events. Channels are
-`calendar:feed`, `calendar:digest`, `calendar:digestPage`, `calendar:sources`,
-`calendar:networks`, `calendar:hidden`, `calendar:hide`, `calendar:unhide`,
-`calendar:interest`, `calendar:setInterest`, `calendar:clearCache`,
-`calendar:setTmdbKey`, `calendar:hasTmdbKey`.
+`calendar:feed`, `calendar:digest`, `calendar:digestPage`, `calendar:day`,
+`calendar:sources`, `calendar:networks`, `calendar:hidden`, `calendar:hide`,
+`calendar:unhide`, `calendar:interest`, `calendar:setInterest`,
+`calendar:clearCache`, `calendar:setTmdbKey`, `calendar:hasTmdbKey`.
 
 ### Files
 
@@ -355,6 +368,7 @@ interface JellyfinApi {
 | One card per show per day | `src/main/calendar/group.ts` |
 | Per-month cache, hidden list | `src/main/calendar/{cache,hidden,interest}.ts` |
 | Screen, month grid, day list | `src/renderer/src/screens/Calendar.tsx`, `src/renderer/src/calendar/*` |
+| Home day sheet | `src/renderer/src/calendar/DaySheet.tsx` |
 | Shared types and day/month helpers | `src/shared/{calendar,day}.ts` |
 
 ## 10. Limits and gaps
@@ -404,13 +418,20 @@ interface JellyfinApi {
 - `src/main/calendar/service.test.ts` — per-month grouping, sparse days, status
   filters, hidden/stopped, sparse digest, batch cursors, month cache reuse,
   TVmaze keyless premieres, TMDb failure isolation, an interested show joining
-  Home while the shelf stays "My shows only", and a film on its first digital
-  date with theatrical-only and re-release dates dropped.
+  Home while the shelf stays "My shows only", the Home day sheet matching its
+  card, and a film on its first digital date with theatrical-only and re-release
+  dates dropped.
 - `src/renderer/src/calendar/DayStripRow.test.tsx` — skeleton cards while a
   batch loads, focus-near-the-end prefetch, empty-window skipping, and the focus
   handoff from a loading card to the first new day.
 - `src/renderer/src/calendar/DayPanel.test.tsx` — all releases rendered with no
   "+N more", and the one/two/three-card scaling.
+- `src/renderer/src/calendar/DaySheet.test.tsx` — every release behind a Home
+  day card, the calendar action, focus landing on the first release, and the
+  empty state.
+- `src/renderer/src/calendar/EventSheet.test.tsx` — the same details step for a
+  library series, a virtual episode and an external title, and each navigation
+  action.
 - `src/renderer/src/screens/Calendar.test.tsx` — current month fetch, one card
   per show, a Home day kept selected when this view has no release on it, New
   series refetch, Movies tab and film sheet, bumper month paging, pager/menu

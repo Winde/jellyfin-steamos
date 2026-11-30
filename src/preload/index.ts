@@ -62,6 +62,7 @@ const api: JellyfinApi = {
     feed: (range) => ipcRenderer.invoke('calendar:feed', range),
     digest: () => ipcRenderer.invoke('calendar:digest'),
     digestPage: (from) => ipcRenderer.invoke('calendar:digestPage', from),
+    day: (day) => ipcRenderer.invoke('calendar:day', day),
     sources: () => ipcRenderer.invoke('calendar:sources'),
     networks: () => ipcRenderer.invoke('calendar:networks'),
     hidden: () => ipcRenderer.invoke('calendar:hidden'),

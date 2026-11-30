@@ -4,26 +4,29 @@ import { focusWithin } from '../nav/focus'
 import { dayLabel, statusText } from './dates'
 
 /**
- * Details for a title that has no page in this library. Episodes and series
- * that exist open their normal detail page instead; this sheet is the
- * external-only case, plus the "hide this show" action and the per-show
- * "Add to Upcoming" switch.
+ * Details for one calendar release. A library title offers its own page; a
+ * title outside the library offers the follow and hide actions. Both can open
+ * the calendar day. Nothing navigates away until one of those actions is
+ * chosen, so a Home day sheet stays open while the viewer reads a title.
  */
 export function EventSheet({
   event,
   onClose,
   onOpen,
+  onOpenCalendar,
   onHide,
   onInterest
 }: {
   event: CalendarEvent
   onClose: () => void
   onOpen: (event: CalendarEvent) => void
+  onOpenCalendar: (event: CalendarEvent) => void
   onHide: (event: CalendarEvent) => void
   onInterest: (event: CalendarEvent, on: boolean) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [interested, setInterested] = useState(event.interested ?? false)
+  const inLibrary = Boolean(event.seriesId || event.itemId)
   useEffect(() => {
     setInterested(event.interested ?? false)
   }, [event.id, event.interested])
@@ -57,12 +60,16 @@ export function EventSheet({
             <p className={`cal-pill is-${event.status}`}>{statusText(event)}</p>
             {event.note ? <p className="event-sheet__note">{event.note}</p> : null}
             <p className="event-sheet__hint">
-              {event.unit === 'movie'
-                ? 'This film is not in the library. Add it to Upcoming to keep its digital release on Home.'
-                : 'This title is not in the library, so there is nothing to play yet. Add it to Upcoming to follow its releases on Home.'}
+              {inLibrary
+                ? event.status === 'upcoming'
+                  ? 'This is in your library but has not aired yet. Open it to see the series or episode.'
+                  : 'This is in your library. Open it to see the series or episode.'
+                : event.unit === 'movie'
+                  ? 'This film is not in the library. Add it to Upcoming to keep its digital release on Home.'
+                  : 'This title is not in the library, so there is nothing to play yet. Add it to Upcoming to follow its releases on Home.'}
             </p>
             <div className="dialog__actions" data-focus-row>
-              {event.seriesId || event.itemId ? (
+              {inLibrary ? (
                 <button
                   type="button"
                   className="button button--primary"
@@ -70,7 +77,7 @@ export function EventSheet({
                   tabIndex={-1}
                   onClick={() => onOpen(event)}
                 >
-                  Open in library
+                  {event.itemId && event.unit === 'episode' ? 'Open episode' : 'Open series'}
                 </button>
               ) : (
                 <button
@@ -90,7 +97,16 @@ export function EventSheet({
               )}
               <button
                 type="button"
-                className={event.seriesId || event.itemId ? 'button button--ghost' : 'button button--primary'}
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() => onOpenCalendar(event)}
+              >
+                Open in calendar
+              </button>
+              <button
+                type="button"
+                className="button button--ghost"
                 data-focus
                 tabIndex={-1}
                 onClick={onClose}

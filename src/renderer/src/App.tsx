@@ -23,6 +23,7 @@ import { Onboarding } from './screens/Onboarding'
 import { Home } from './screens/Home'
 import { Calendar } from './screens/Calendar'
 import { eventCard } from './calendar/card'
+import { DaySheet } from './calendar/DaySheet'
 import { EventSheet } from './calendar/EventSheet'
 import type { CalendarEvent } from '@shared/calendar'
 import { Browse } from './screens/Browse'
@@ -100,6 +101,7 @@ export default function App(): React.JSX.Element {
   const [deleting, setDeleting] = useState(false)
   const [licences, setLicences] = useState(false)
   const [identify, setIdentify] = useState<IdentifyTarget | null>(null)
+  const [calendarDay, setCalendarDay] = useState<string | null>(null)
   const [calendarEvent, setCalendarEvent] = useState<CalendarEvent | null>(null)
   const [calendarPage, setCalendarPage] = useState<{ delta: number; id: number } | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
@@ -117,6 +119,7 @@ export default function App(): React.JSX.Element {
   const deleteReturn = useRef<HTMLElement | null>(null)
   const deletingRef = useRef(false)
   const identifyReturn = useRef<HTMLElement | null>(null)
+  const calendarDayReturn = useRef<HTMLElement | null>(null)
   const calendarEventReturn = useRef<HTMLElement | null>(null)
   const calendarPageId = useRef(0)
   const licencesReturn = useRef<HTMLElement | null>(null)
@@ -314,6 +317,18 @@ export default function App(): React.JSX.Element {
     [push, replaceTop]
   )
 
+  const openCalendarDay = useCallback((day: string) => {
+    calendarDayReturn.current = getFocused()
+    setCalendarDay(day)
+  }, [])
+
+  const closeCalendarDay = useCallback(() => {
+    setCalendarDay(null)
+    const previous = calendarDayReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
   const openCalendarEvent = useCallback((event: CalendarEvent) => {
     calendarEventReturn.current = getFocused()
     setCalendarEvent(event)
@@ -325,6 +340,25 @@ export default function App(): React.JSX.Element {
     if (previous?.isConnected) setFocused(previous)
     else focusFirst()
   }, [])
+
+  const openDayInCalendar = useCallback(
+    (day: string) => {
+      setCalendarDay(null)
+      openCalendar(day)
+    },
+    [openCalendar]
+  )
+
+  const openEventCalendar = useCallback(
+    (event: CalendarEvent) => {
+      // Restore the release card first: when the calendar is already showing
+      // that day, there is no route change to move focus for us.
+      closeCalendarEvent()
+      setCalendarDay(null)
+      openCalendar(event.day)
+    },
+    [closeCalendarEvent, openCalendar]
+  )
 
   const hideCalendarShow = useCallback(
     async (event: CalendarEvent) => {
@@ -679,7 +713,14 @@ export default function App(): React.JSX.Element {
     }
     if (calendarEvent) {
       if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
-        move(action, document.querySelector<HTMLElement>('.dialog') ?? undefined)
+        // The event sheet can sit on top of the day sheet; its own dialog is
+        // the last one, so scope movement there rather than to the first.
+        move(
+          action,
+          document.querySelector<HTMLElement>('.dialog--event') ??
+            document.querySelector<HTMLElement>('.dialog') ??
+            undefined
+        )
         return
       }
       if (action === 'accept') {
@@ -687,6 +728,18 @@ export default function App(): React.JSX.Element {
         return
       }
       if (action === 'back' || action === 'escape') closeCalendarEvent()
+      return
+    }
+    if (calendarDay) {
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog--day') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back' || action === 'escape') closeCalendarDay()
       return
     }
     if (action === 'escape') {
@@ -917,7 +970,7 @@ export default function App(): React.JSX.Element {
         return (
           <Home
             onOpen={openCard}
-            onOpenCalendar={(day) => openCalendar(day)}
+            onOpenDay={openCalendarDay}
             refreshKey={refreshKey}
             initial={route.feed}
           />
@@ -1064,6 +1117,16 @@ export default function App(): React.JSX.Element {
 
       {licences ? <LicencesDialog onClose={closeLicences} /> : null}
 
+      {calendarDay ? (
+        <DaySheet
+          day={calendarDay}
+          onClose={closeCalendarDay}
+          onOpen={openCalendarEvent}
+          onOpenCalendar={openDayInCalendar}
+          refreshKey={refreshKey}
+        />
+      ) : null}
+
       {calendarEvent ? (
         <EventSheet
           event={calendarEvent}
@@ -1071,9 +1134,15 @@ export default function App(): React.JSX.Element {
           onOpen={(event) => {
             const card = eventCard(event)
             setCalendarEvent(null)
-            if (card) openCard(card)
-            else closeCalendarEvent()
+            if (card) {
+              // The detail page replaces the day sheet; focus follows the route.
+              setCalendarDay(null)
+              openCard(card)
+            } else {
+              closeCalendarEvent()
+            }
           }}
+          onOpenCalendar={openEventCalendar}
           onHide={(event) => void hideCalendarShow(event)}
           onInterest={(event, on) => void toggleCalendarInterest(event, on)}
         />

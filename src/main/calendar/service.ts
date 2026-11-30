@@ -1,4 +1,5 @@
 import type {
+  CalendarDay,
   CalendarDigest,
   CalendarEvent,
   CalendarFeed,
@@ -256,20 +257,9 @@ export class CalendarService {
       const day = addDays(from, index)
       const month = cached.get(day.slice(0, 7))
       if (!month) continue
-      const events = this.annotate(
-        scope,
-        this.visibleEvents(scope, settings, month.events)
-      ).filter((event) => event.day === day)
-      if (!events.length) continue
-      const grouped = groupByShowPerDay(events, 'all').filter((event) => {
-        if (event.unit === 'movie') return Boolean(event.interested)
-        return (
-          settings.calendar.homePremieres ||
-          Boolean(event.interested) ||
-          Boolean(event.seriesId) ||
-          event.sources.includes('library')
-        )
-      })
+      const onDay = month.events.filter((event) => event.day === day)
+      if (!onDay.length) continue
+      const grouped = this.homeEvents(scope, settings, onDay)
       if (!grouped.length) continue
       if (days.length >= DIGEST_MAX_DAYS) {
         next = day
@@ -296,6 +286,25 @@ export class CalendarService {
     }
     if (!next) next = addDays(from, DIGEST_WINDOW_DAYS)
     return { days, next }
+  }
+
+  /**
+   * One day for the Home day sheet. Reads the cached month only, so opening a
+   * card never waits for a source refresh, and applies the Home digest's own
+   * rule so the sheet lists exactly the releases its card counted.
+   */
+  dayView(day: string): CalendarDay | null {
+    const scope = this.options.scope()
+    const settings = this.options.settings.get()
+    if (!scope || !settings.calendar.enabled || !isDay(day)) return null
+    const month = this.options.store.month(scope, day.slice(0, 7))
+    if (!month) return null
+    const events = this.homeEvents(
+      scope,
+      settings,
+      month.events.filter((event) => event.day === day)
+    )
+    return events.length ? { day, events } : null
   }
 
   async sources(): Promise<SourceStatus[]> {
@@ -362,6 +371,30 @@ export class CalendarService {
   /** A library change means cached months may have gained or lost episodes. */
   invalidate(): void {
     this.options.store.clear()
+  }
+
+  /**
+   * The Home shelf's set for one or more days: visible statuses and titles,
+   * then one card per show per day, then the shelf's own rule. The month screen
+   * can show more; a Home day card and its sheet must agree.
+   */
+  private homeEvents(
+    scope: string,
+    settings: Settings,
+    events: readonly CalendarEvent[]
+  ): CalendarEvent[] {
+    return groupByShowPerDay(
+      this.annotate(scope, this.visibleEvents(scope, settings, events)),
+      'all'
+    ).filter((event) => {
+      if (event.unit === 'movie') return Boolean(event.interested)
+      return (
+        settings.calendar.homePremieres ||
+        Boolean(event.interested) ||
+        Boolean(event.seriesId) ||
+        event.sources.includes('library')
+      )
+    })
   }
 
   private visibleEvents(

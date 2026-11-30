@@ -278,6 +278,33 @@ describe('calendar service', () => {
     expect(digest?.days.every((day) => day.images.length <= 2)).toBe(true)
   })
 
+  it('opens one Home day with the releases its card counted', async () => {
+    const instance = service(baseSettings())
+    await instance.feed({ ...MONTH, view: 'all' })
+    const digestDay = (await instance.digest())?.days.find((day) => day.day === TODAY)
+    const sheetDay = instance.dayView(TODAY)
+    expect(digestDay?.count).toBe(1)
+    expect(sheetDay?.events).toHaveLength(digestDay!.count)
+    expect(sheetDay?.events[0]).toMatchObject({
+      title: 'Ashfall',
+      subtitle: '2 episodes',
+      status: 'available'
+    })
+    expect(instance.dayView(addDays(TODAY, 1))).toBeNull()
+  })
+
+  it('keeps a new series off the Home day sheet until it is followed', async () => {
+    const instance = service(baseSettings({ tvmaze: true }))
+    await instance.feed({ ...MONTH, view: 'all' })
+    const externalDay = addDays(TODAY, 4)
+    expect(instance.dayView(externalDay)).toBeNull()
+
+    instance.setInterest({ id: 'tvmaze:42', title: 'The Far Shore' }, true)
+    expect(instance.dayView(externalDay)?.events).toEqual([
+      expect.objectContaining({ title: 'The Far Shore', interested: true })
+    ])
+  })
+
   it('extends the Home digest in batches and waits for the next month', async () => {
     const far = addDays(TODAY, 40)
     const farLibrary: CalendarLibrary = {
