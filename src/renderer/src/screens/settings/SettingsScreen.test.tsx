@@ -46,6 +46,9 @@ function session(administrator: boolean): SessionInfo {
 
 let settings: Settings
 let setSettings: ReturnType<typeof vi.fn>
+let backupExport: ReturnType<typeof vi.fn>
+let backupOpen: ReturnType<typeof vi.fn>
+let backupApply: ReturnType<typeof vi.fn>
 let scan: ReturnType<typeof vi.fn>
 let refreshMetadata: ReturnType<typeof vi.fn>
 let resume: ReturnType<typeof vi.fn>
@@ -66,6 +69,11 @@ function mount(overrides: Partial<SettingsScreenProps> = {}): {
     settings: {
       get: async () => settings,
       set: setSettings
+    },
+    backup: {
+      export: backupExport,
+      open: backupOpen,
+      apply: backupApply
     },
     catalog: {
       browse: async () => ({ libraries })
@@ -128,6 +136,9 @@ beforeEach(() => {
     settings = { ...settings, ...next }
     return settings
   })
+  backupExport = vi.fn(async () => ({ canceled: true, path: null, sections: [] }))
+  backupOpen = vi.fn(async () => ({ canceled: true, preview: null }))
+  backupApply = vi.fn(async () => ({ applied: [], skipped: [] }))
   scan = vi.fn(async () => ({ started: true, message: 'Library scan started.' }))
   refreshMetadata = vi.fn(async () => ({ started: true, message: 'Metadata refresh started.' }))
   resume = vi.fn(async () => true)
@@ -150,7 +161,7 @@ describe('Settings master–detail', () => {
     const playback = await screen.findByRole('button', { name: /^Playback/ })
     expect(document.activeElement).toBe(playback)
     expect(screen.getByRole('heading', { name: 'Playback' })).toBeTruthy()
-    for (const label of ['Languages', 'Home & menus', 'Account', 'Server', 'About']) {
+    for (const label of ['Languages', 'Home & menus', 'Account', 'Backup', 'Server', 'About']) {
       expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy()
     }
     expect(await screen.findByRole('button', { name: '80 Mbps' })).toBeTruthy()
@@ -225,6 +236,47 @@ describe('Settings master–detail', () => {
     expect(document.activeElement).toBe(account)
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(onSignOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('exports selected backup sections and restores a chosen file', async () => {
+    backupOpen.mockResolvedValueOnce({
+      canceled: false,
+      preview: {
+        path: 'C:\\backup.json',
+        version: 1,
+        exportedAt: '2026-12-02T18:30:00.000Z',
+        appVersion: '1.2.0',
+        account: null,
+        sameAccount: true,
+        sections: [
+          { id: 'settings', count: 1 },
+          { id: 'calendarInterests', count: 2 }
+        ]
+      }
+    })
+    backupApply.mockResolvedValueOnce({
+      applied: ['settings', 'calendarInterests'],
+      skipped: []
+    })
+
+    mount({ initialSection: 'data' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Export…' }))
+    await waitFor(() =>
+      expect(backupExport).toHaveBeenCalledWith([
+        'settings',
+        'calendarInterests',
+        'calendarHidden',
+        'stopped'
+      ])
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose backup…' }))
+    expect(await screen.findByText(/Version 1 · Jellyfin TV 1\.2\.0/)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Import selected' }))
+    await waitFor(() =>
+      expect(backupApply).toHaveBeenCalledWith(['settings', 'calendarInterests'])
+    )
+    expect(await screen.findByText(/Imported settings, calendar interests/)).toBeTruthy()
   })
 
   it('asks the app to check for updates from About', async () => {

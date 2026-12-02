@@ -1,35 +1,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { StoppedItem } from '@shared/types'
+import { normalizeStoppedItems } from '@shared/stopped'
 
 const WATCHING_VERSION = 1
-const MAX_STOPPED = 500
 
 interface StoredWatching {
   version: number
   accounts: Record<string, StoppedItem[]>
-}
-
-function normalizeStopped(value: unknown): StoppedItem[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const stopped: StoppedItem[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const { id, kind, title, stoppedAt } = item as Partial<StoppedItem>
-    if (typeof id !== 'string' || !id || seen.has(id)) continue
-    seen.add(id)
-    const when = typeof stoppedAt === 'number' && Number.isFinite(stoppedAt) ? stoppedAt : 0
-    stopped.push({
-      id,
-      // Files written before movies were stoppable only held series.
-      kind: kind === 'movie' ? 'movie' : 'series',
-      title: typeof title === 'string' && title.trim() ? title.trim() : 'TV series',
-      stoppedAt: when
-    })
-  }
-  stopped.sort((a, b) => b.stoppedAt - a.stoppedAt)
-  return stopped.slice(0, MAX_STOPPED)
 }
 
 /**
@@ -58,7 +36,7 @@ export class WatchingStore {
       ) {
         const accounts: Record<string, StoppedItem[]> = {}
         for (const [scope, list] of Object.entries(parsed.accounts)) {
-          accounts[scope] = normalizeStopped(list)
+          accounts[scope] = normalizeStoppedItems(list)
         }
         this.loaded = { version: WATCHING_VERSION, accounts }
         return this.loaded
@@ -87,10 +65,10 @@ export class WatchingStore {
     const current = (store.accounts[scope] ?? []).filter((entry) => entry.id !== item.id)
     const stoppedAt = Date.now()
     const title = item.title.trim() || (item.kind === 'movie' ? 'Movie' : 'TV series')
-    store.accounts[scope] = [
+    store.accounts[scope] = normalizeStoppedItems([
       { id: item.id, kind: item.kind, title, stoppedAt },
       ...current
-    ].slice(0, MAX_STOPPED)
+    ])
     this.write()
   }
 
@@ -102,6 +80,16 @@ export class WatchingStore {
     if (next.length) store.accounts[scope] = next
     else delete store.accounts[scope]
     this.write()
+  }
+
+  /** Restore an imported list for one account, replacing what is there. */
+  replace(scope: string, entries: StoppedItem[]): StoppedItem[] {
+    const store = this.read()
+    const next = normalizeStoppedItems(entries)
+    if (next.length) store.accounts[scope] = next
+    else delete store.accounts[scope]
+    this.write()
+    return this.list(scope)
   }
 
   private write(): void {

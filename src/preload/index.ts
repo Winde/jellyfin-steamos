@@ -104,6 +104,11 @@ const api: JellyfinApi = {
     displayInfo: () => ipcRenderer.invoke('app:displayInfo'),
     licences: () => ipcRenderer.invoke('app:licences')
   },
+  backup: {
+    export: (sections) => ipcRenderer.invoke('backup:export', sections),
+    open: () => ipcRenderer.invoke('backup:open'),
+    apply: (sections) => ipcRenderer.invoke('backup:apply', sections)
+  },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (next: Partial<Settings>) => ipcRenderer.invoke('settings:set', next)

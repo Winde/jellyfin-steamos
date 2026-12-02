@@ -10,6 +10,7 @@ import { useSettingsEditor } from './useSettingsEditor'
 import { AccountSection } from './sections/AccountSection'
 import { AboutSection } from './sections/AboutSection'
 import { CalendarSection } from './sections/CalendarSection'
+import { DataSection } from './sections/DataSection'
 import { HomeSection } from './sections/HomeSection'
 import { LanguagesSection } from './sections/LanguagesSection'
 import { PlaybackSection } from './sections/PlaybackSection'
@@ -17,6 +18,7 @@ import { ServerSection } from './sections/ServerSection'
 import {
   accountSummary,
   aboutSummary,
+  backupSummary,
   calendarSummary,
   homeSummary,
   languagesSummary,
@@ -64,6 +66,8 @@ function summaryFor(
       return calendarSummary(settings)
     case 'account':
       return accountSummary(session)
+    case 'data':
+      return backupSummary()
     case 'server':
       return serverSummary(isAdministrator)
     case 'about':
@@ -190,6 +194,8 @@ export function SettingsScreen({
         return <AccountSection session={session} onSignOut={onSignOut} />
       case 'calendar':
         return <CalendarSection settings={current} update={update} />
+      case 'data':
+        return <DataSection onImported={() => void editor.reload()} />
       case 'server':
         return <ServerSection session={session} />
       case 'about':

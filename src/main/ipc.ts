@@ -14,6 +14,7 @@ import type {
   StopReport
 } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
+import { registerBackupIpc } from './backup-ipc'
 import { hdrDisplayFrom } from './display'
 import { CalendarStore } from './calendar/cache'
 import { CalendarHiddenStore } from './calendar/hidden'
@@ -192,6 +193,40 @@ export function registerIpc(): void {
     registerMockIpc()
     return
   }
+
+  registerBackupIpc(
+    {
+      settings: settingsStore,
+      calendarHidden,
+      calendarInterest,
+      watching: watchingStore,
+      scope: () => {
+        const session = sessionStore.read()
+        return session ? `${session.serverId}:${session.userId}` : null
+      },
+      account: () => {
+        const session = sessionStore.read()
+        return session
+          ? {
+              serverId: session.serverId,
+              serverName: session.serverName,
+              userId: session.userId,
+              userName: session.userName
+            }
+          : null
+      },
+      appVersion: () => app.getVersion()
+    },
+    () => {
+      homeStore.clear()
+      pageStore.clear()
+      calendar.invalidate()
+      client.clearContentCache()
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send('content:changed')
+      }
+    }
+  )
 
   ipcMain.handle('auth:session', () => client.sessionInfo())
   ipcMain.handle('auth:status', async () => {

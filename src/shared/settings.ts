@@ -1,7 +1,9 @@
+import { defaultCalendarSettings, normalizeCalendarSettings } from './calendar'
 import type {
   HomeRowShape,
   HdrMode,
   PlayerEngine,
+  Settings,
   SubtitleLanguagePreference,
   WatchingSortRule,
   WatchingSortRuleSetting
@@ -380,4 +382,66 @@ export function normalizeSubtitlePreferences(
     preferences.push({ language: code, show })
   }
   return preferences
+}
+
+export function defaultSettings(): Settings {
+  return {
+    maxBitrate: 120_000_000,
+    autoplayNext: true,
+    preferredAudioLanguages: [],
+    preferredSubtitleLanguages: [],
+    homeOrder: [...DEFAULT_HOME_ORDER],
+    hiddenHomeRows: [],
+    hideWatchedRows: [],
+    homeRowShapes: {},
+    watchingSort: defaultWatchingSort(),
+    railLibraries: null,
+    hdrMode: 'auto',
+    playerEngine: 'web',
+    calendar: defaultCalendarSettings()
+  }
+}
+
+type StoredSettings = Partial<Settings> & {
+  preferredAudioLanguage?: unknown
+  preferredSubtitleLanguage?: unknown
+  hdrEnabled?: unknown
+}
+
+/**
+ * One normalizer for stored and imported settings. Every field is optional on
+ * disk: a newer build adds defaults, and an older export keeps importing.
+ */
+export function normalizeSettings(value: unknown): Settings {
+  const defaults = defaultSettings()
+  if (!value || typeof value !== 'object') return defaults
+  const raw = value as StoredSettings
+  const maxBitrate =
+    typeof raw.maxBitrate === 'number' && raw.maxBitrate >= 1_000_000
+      ? raw.maxBitrate
+      : defaults.maxBitrate
+  return {
+    maxBitrate,
+    autoplayNext:
+      typeof raw.autoplayNext === 'boolean' ? raw.autoplayNext : defaults.autoplayNext,
+    preferredAudioLanguages: normalizeLanguagePreferences(
+      raw.preferredAudioLanguages,
+      raw.preferredAudioLanguage
+    ),
+    preferredSubtitleLanguages: normalizeSubtitlePreferences(
+      raw.preferredSubtitleLanguages,
+      raw.preferredSubtitleLanguage
+    ),
+    homeOrder: normalizeHomeOrder(raw.homeOrder),
+    hiddenHomeRows: normalizeHiddenRows(raw.hiddenHomeRows),
+    hideWatchedRows: normalizeHideWatchedRows(raw.hideWatchedRows),
+    homeRowShapes: normalizeHomeRowShapes(raw.homeRowShapes),
+    watchingSort: normalizeWatchingSort(raw.watchingSort),
+    railLibraries: Array.isArray(raw.railLibraries)
+      ? raw.railLibraries.filter((id): id is string => typeof id === 'string')
+      : null,
+    hdrMode: normalizeHdrMode(raw.hdrMode, raw.hdrEnabled),
+    playerEngine: normalizePlayerEngine(raw.playerEngine),
+    calendar: normalizeCalendarSettings(raw.calendar)
+  }
 }

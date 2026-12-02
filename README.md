@@ -160,6 +160,10 @@ prewarm, security and current limits.
   **Settings → Playback → HDR → Detection details** shows the Electron display,
   Chromium media-query, session and Wayland signals, and Force HDR lets a SteamOS
   display be tested anyway.
+- **Settings → Backup** exports and restores the data kept on this device:
+  settings, calendar interests, hidden calendar titles and stopped shows. The
+  versioned JSON file never contains tokens, API keys or caches. See
+  [docs/backup.md](docs/backup.md).
 - **Settings → About → Check for updates** reads GitHub Releases, shows the notes
   and installs a verified AppImage in place. The Settings rail item shows a dot
   when a release is waiting.
@@ -241,6 +245,8 @@ documented exception is the media URL itself, which Chromium needs to play.
   controller layout and updates.
 - [docs/native-player.md](docs/native-player.md) — optional native mpv engine,
   HDR, controls and troubleshooting.
+- [docs/backup.md](docs/backup.md) — the versioned local-data export format and
+  its compatibility rules.
 - [docs/releasing.md](docs/releasing.md) — tags, artifacts and release notes.
 
 ## Legal

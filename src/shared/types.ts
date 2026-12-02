@@ -1,6 +1,12 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
 import type {
+  BackupApplyResult,
+  BackupExportResult,
+  BackupOpenResult,
+  BackupSection
+} from './backup'
+import type {
   CalendarDay,
   CalendarDigest,
   CalendarDigestDay,
@@ -559,6 +565,14 @@ export interface JellyfinApi {
     displayInfo(): Promise<DisplayInfo>
     /** Third-party notices and every licence text, for the in-app viewer. */
     licences(): Promise<string>
+  }
+  backup: {
+    /** Write the selected local sections to a JSON file chosen by the viewer. */
+    export(sections: BackupSection[]): Promise<BackupExportResult>
+    /** Choose and parse a backup without applying it yet. */
+    open(): Promise<BackupOpenResult>
+    /** Apply the selected sections of the backup chosen by `open`. */
+    apply(sections: BackupSection[]): Promise<BackupApplyResult>
   }
   settings: {
     get(): Promise<Settings>

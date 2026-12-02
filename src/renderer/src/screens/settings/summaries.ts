@@ -73,6 +73,10 @@ export function accountSummary(session: SessionInfo): string {
   return `${user} · ${server}`
 }
 
+export function backupSummary(): string {
+  return 'Versioned JSON export and import'
+}
+
 export function serverSummary(isAdministrator: boolean): string {
   return isAdministrator ? 'Administrator' : 'Admin access required'
 }

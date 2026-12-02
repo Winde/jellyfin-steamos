@@ -127,6 +127,56 @@ export interface CalendarInterest {
   ids?: CalendarIds
 }
 
+export const MAX_CALENDAR_HIDDEN = 500
+export const MAX_CALENDAR_INTERESTS = 500
+
+/**
+ * Normalizers for the account lists. They are shared by the on-disk stores and
+ * the backup importer so an old exported list keeps exactly the shape a local
+ * store would have written.
+ */
+export function normalizeCalendarHiddenEntries(value: unknown): CalendarHiddenEntry[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const entries: CalendarHiddenEntry[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const { id, title } = item as Partial<CalendarHiddenEntry>
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    entries.push({
+      id,
+      title: typeof title === 'string' && title.trim() ? title.trim() : 'TV series'
+    })
+  }
+  return entries.slice(0, MAX_CALENDAR_HIDDEN)
+}
+
+export function normalizeCalendarInterests(value: unknown): CalendarInterest[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const entries: CalendarInterest[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const { id, title, ids } = item as Partial<CalendarInterest>
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    const cleanIds: CalendarInterest['ids'] = {}
+    if (ids && typeof ids === 'object') {
+      for (const key of ['tmdb', 'tvdb', 'imdb', 'tvmaze'] as const) {
+        const value = ids[key]
+        if (typeof value === 'string' && value) cleanIds[key] = value
+      }
+    }
+    entries.push({
+      id,
+      title: typeof title === 'string' && title.trim() ? title.trim() : 'TV series',
+      ...(Object.keys(cleanIds).length ? { ids: cleanIds } : {})
+    })
+  }
+  return entries.slice(0, MAX_CALENDAR_INTERESTS)
+}
+
 export interface CalendarSettings {
   enabled: boolean
   /** `all`, series premieres, new seasons, or movie digital releases. */

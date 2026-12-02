@@ -5,6 +5,7 @@ import {
   DEFAULT_WATCHING_SORT,
   UNLIMITED_BITRATE,
   activeWatchingSort,
+  defaultSettings,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHdrMode,
@@ -12,6 +13,7 @@ import {
   normalizeHomeRowShapes,
   normalizeLanguagePreferences,
   normalizePlayerEngine,
+  normalizeSettings,
   normalizeSubtitlePreferences,
   normalizeWatchingSort
 } from './settings'
@@ -155,6 +157,42 @@ describe('player engine', () => {
     expect(normalizePlayerEngine('web')).toBe('web')
     expect(normalizePlayerEngine('nope')).toBe('web')
     expect(normalizePlayerEngine(undefined)).toBe('web')
+  })
+})
+
+describe('stored settings', () => {
+  it('fills every field for a new install', () => {
+    const settings = defaultSettings()
+    expect(settings.maxBitrate).toBe(120_000_000)
+    expect(settings.autoplayNext).toBe(true)
+    expect(settings.homeOrder).toEqual([...DEFAULT_HOME_ORDER])
+    expect(settings.railLibraries).toBeNull()
+    expect(settings.calendar.hiddenNetworks).toEqual([])
+  })
+
+  it('migrates the old single language and HDR fields', () => {
+    const settings = normalizeSettings({
+      preferredAudioLanguage: 'spa',
+      preferredSubtitleLanguage: 'eng',
+      hdrEnabled: false
+    })
+    expect(settings.preferredAudioLanguages).toEqual(['es'])
+    expect(settings.preferredSubtitleLanguages).toEqual([{ language: 'en', show: true }])
+    expect(settings.hdrMode).toBe('off')
+  })
+
+  it('falls back for malformed data without throwing', () => {
+    expect(() => normalizeSettings('nope')).not.toThrow()
+    const settings = normalizeSettings({
+      maxBitrate: 1,
+      homeOrder: 'nope',
+      railLibraries: 'all',
+      calendar: []
+    })
+    expect(settings.maxBitrate).toBe(120_000_000)
+    expect(settings.homeOrder).toEqual([...DEFAULT_HOME_ORDER])
+    expect(settings.railLibraries).toBeNull()
+    expect(settings.calendar.hiddenNetworks).toEqual([])
   })
 })
 

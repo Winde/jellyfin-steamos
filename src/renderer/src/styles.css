@@ -1530,6 +1530,11 @@ button {
   text-align: right;
 }
 
+.settings-row__value--path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings-danger {
   color: #ffb4b6;
   border-color: rgba(229, 72, 77, 0.45);

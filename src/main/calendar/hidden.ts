@@ -1,27 +1,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { CalendarHiddenEntry } from '@shared/calendar'
+import { normalizeCalendarHiddenEntries } from '@shared/calendar'
 
 const HIDDEN_VERSION = 1
-const MAX_HIDDEN = 500
 
 interface StoredHidden {
   version: number
   accounts: Record<string, CalendarHiddenEntry[]>
-}
-
-function normalizeEntries(value: unknown): CalendarHiddenEntry[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const entries: CalendarHiddenEntry[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const { id, title } = item as Partial<CalendarHiddenEntry>
-    if (typeof id !== 'string' || !id || seen.has(id)) continue
-    seen.add(id)
-    entries.push({ id, title: typeof title === 'string' && title.trim() ? title.trim() : 'TV series' })
-  }
-  return entries.slice(0, MAX_HIDDEN)
 }
 
 /**
@@ -49,7 +35,7 @@ export class CalendarHiddenStore {
       ) {
         const accounts: Record<string, CalendarHiddenEntry[]> = {}
         for (const [scope, entries] of Object.entries(parsed.accounts)) {
-          accounts[scope] = normalizeEntries(entries)
+          accounts[scope] = normalizeCalendarHiddenEntries(entries)
         }
         this.loaded = { version: HIDDEN_VERSION, accounts }
         return this.loaded
@@ -72,10 +58,10 @@ export class CalendarHiddenStore {
   hide(scope: string, entry: CalendarHiddenEntry): CalendarHiddenEntry[] {
     const store = this.read()
     const current = (store.accounts[scope] ?? []).filter((item) => item.id !== entry.id)
-    store.accounts[scope] = [
+    store.accounts[scope] = normalizeCalendarHiddenEntries([
       { id: entry.id, title: entry.title.trim() || 'TV series' },
       ...current
-    ].slice(0, MAX_HIDDEN)
+    ])
     this.write()
     return this.list(scope)
   }
@@ -89,6 +75,16 @@ export class CalendarHiddenStore {
       else delete store.accounts[scope]
       this.write()
     }
+    return this.list(scope)
+  }
+
+  /** Restore an imported list for one account, replacing what is there. */
+  replace(scope: string, entries: CalendarHiddenEntry[]): CalendarHiddenEntry[] {
+    const store = this.read()
+    const next = normalizeCalendarHiddenEntries(entries)
+    if (next.length) store.accounts[scope] = next
+    else delete store.accounts[scope]
+    this.write()
     return this.list(scope)
   }
 

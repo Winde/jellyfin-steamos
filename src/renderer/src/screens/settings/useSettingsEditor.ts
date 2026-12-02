@@ -12,6 +12,8 @@ export interface SettingsEditor {
   saveError: string | null
   status: SettingsSaveStatus
   update: (next: Partial<Settings>) => Promise<boolean>
+  /** Re-read settings after an external change, such as a backup import. */
+  reload: () => Promise<void>
 }
 
 /**
@@ -93,12 +95,31 @@ export function useSettingsEditor(onSaved?: (settings: Settings) => void): Setti
     return queue.current.then(() => succeeded)
   }
 
+  const reload = async (): Promise<void> => {
+    await queue.current
+    try {
+      const next = await window.jellyfin.settings.get()
+      confirmed.current = next
+      latest.current = next
+      if (!mounted.current) return
+      setLocal(next)
+      setSaveError(null)
+      setStatus('idle')
+      onSavedRef.current?.(next)
+    } catch (reason) {
+      if (!mounted.current) return
+      setStatus('error')
+      setSaveError(errorMessage(reason, 'Could not reload settings.'))
+    }
+  }
+
   return {
     settings: local ?? async.data,
     loading: async.loading,
     loadError: async.error,
     saveError,
     status,
-    update
+    update,
+    reload
   }
 }

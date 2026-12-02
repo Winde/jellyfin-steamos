@@ -25,6 +25,11 @@ Pre-releases use a suffix: `v0.2.0-beta.1`, `v0.2.0-rc.1`. A hyphenated tag is
 published as a pre-release automatically, so a beta cannot become the "latest"
 download or reach an app's update check.
 
+The local backup export has its own format version and a stricter promise:
+every file ever exported must keep importing. A backup shape change is never a
+reason to bump the app's MAJOR; add a backup format version and keep the old
+parser. See [backup.md](backup.md).
+
 ## What a release contains
 
 | Platform | Artifacts |

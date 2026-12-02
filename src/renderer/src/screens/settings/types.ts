@@ -6,6 +6,7 @@ export type SettingsSection =
   | 'calendar'
   | 'account'
   | 'server'
+  | 'data'
   | 'about'
 
 export interface SettingsSectionMeta {
@@ -45,6 +46,12 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     label: 'Account',
     description: 'The signed-in user, server and session.',
     scope: 'This account'
+  },
+  {
+    id: 'data',
+    label: 'Backup',
+    description: 'Export or restore preferences and calendar lists kept on this device.',
+    scope: 'This device and account'
   },
   {
     id: 'server',

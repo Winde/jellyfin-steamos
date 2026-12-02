@@ -1,38 +1,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { CalendarInterest } from '@shared/calendar'
+import { normalizeCalendarInterests } from '@shared/calendar'
 
 const INTEREST_VERSION = 1
-const MAX_INTERESTS = 500
 
 interface StoredInterest {
   version: number
   accounts: Record<string, CalendarInterest[]>
-}
-
-function normalize(value: unknown): CalendarInterest[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const entries: CalendarInterest[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const { id, title, ids } = item as Partial<CalendarInterest>
-    if (typeof id !== 'string' || !id || seen.has(id)) continue
-    seen.add(id)
-    const cleanIds: CalendarInterest['ids'] = {}
-    if (ids && typeof ids === 'object') {
-      for (const key of ['tmdb', 'tvdb', 'imdb', 'tvmaze'] as const) {
-        const value = ids[key]
-        if (typeof value === 'string' && value) cleanIds[key] = value
-      }
-    }
-    entries.push({
-      id,
-      title: typeof title === 'string' && title.trim() ? title.trim() : 'TV series',
-      ...(Object.keys(cleanIds).length ? { ids: cleanIds } : {})
-    })
-  }
-  return entries.slice(0, MAX_INTERESTS)
 }
 
 /**
@@ -60,7 +35,7 @@ export class CalendarInterestStore {
       ) {
         const accounts: Record<string, CalendarInterest[]> = {}
         for (const [scope, entries] of Object.entries(parsed.accounts)) {
-          accounts[scope] = normalize(entries)
+          accounts[scope] = normalizeCalendarInterests(entries)
         }
         this.loaded = { version: INTEREST_VERSION, accounts }
         return this.loaded
@@ -84,8 +59,18 @@ export class CalendarInterestStore {
       ? [
           { id: entry.id, title, ...(entry.ids ? { ids: entry.ids } : {}) },
           ...current.filter((item) => item.id !== entry.id)
-        ].slice(0, MAX_INTERESTS)
+        ]
       : current.filter((item) => item.id !== entry.id)
+    if (next.length) store.accounts[scope] = normalizeCalendarInterests(next)
+    else delete store.accounts[scope]
+    this.write()
+    return this.list(scope)
+  }
+
+  /** Restore an imported list for one account, replacing what is there. */
+  replace(scope: string, entries: CalendarInterest[]): CalendarInterest[] {
+    const store = this.read()
+    const next = normalizeCalendarInterests(entries)
     if (next.length) store.accounts[scope] = next
     else delete store.accounts[scope]
     this.write()

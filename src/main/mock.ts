@@ -1,5 +1,5 @@
 import { app, ipcMain } from 'electron'
-import { defaultWatchingSort } from '@shared/settings'
+import { defaultWatchingSort, normalizeSettings } from '@shared/settings'
 import { defaultCalendarSettings } from '@shared/calendar'
 import type {
   CalendarDay,
@@ -13,6 +13,7 @@ import type {
 } from '@shared/calendar'
 import { addDays, dayRange, localDay } from '@shared/day'
 import { groupByShowPerDay } from './calendar/group'
+import { registerBackupIpc } from './backup-ipc'
 import type {
   Card,
   HomeData,
@@ -21,7 +22,8 @@ import type {
   PlaybackData,
   RemoteMatch,
   SessionInfo,
-  Settings
+  Settings,
+  StoppedItem
 } from '@shared/types'
 
 /**
@@ -575,6 +577,15 @@ function settings(): Settings {
 
 let currentSettings = settings()
 
+function mockStoppedList(): StoppedItem[] {
+  return [...stoppedItems].map(([id, entry]): StoppedItem => ({
+    id,
+    kind: entry.kind,
+    title: entry.title,
+    stoppedAt: 0
+  }))
+}
+
 export function registerMockIpc(): void {
   app.setName('Jellyfin TV (demo)')
   ipcMain.handle('auth:session', () => session)
@@ -778,6 +789,54 @@ export function registerMockIpc(): void {
     currentSettings = { ...currentSettings, ...next }
     return currentSettings
   })
+
+  registerBackupIpc(
+    {
+      settings: {
+        get: () => currentSettings,
+        set: (next) => {
+          currentSettings = normalizeSettings({ ...currentSettings, ...next })
+          return currentSettings
+        }
+      },
+      calendarHidden: {
+        list: () =>
+          [...hiddenShows].map((id): CalendarHiddenEntry => ({ id, title: id })),
+        replace: (_scope, entries) => {
+          hiddenShows.clear()
+          for (const entry of entries) hiddenShows.add(entry.id)
+          return [...hiddenShows].map((id): CalendarHiddenEntry => ({ id, title: id }))
+        }
+      },
+      calendarInterest: {
+        list: () => [...interestedShows.values()],
+        replace: (_scope, entries) => {
+          interestedShows.clear()
+          for (const entry of entries) interestedShows.set(entry.id, entry)
+          return [...interestedShows.values()]
+        }
+      },
+      watching: {
+        list: () => mockStoppedList(),
+        replace: (_scope, entries) => {
+          stoppedItems.clear()
+          for (const entry of entries) {
+            stoppedItems.set(entry.id, { title: entry.title, kind: entry.kind })
+          }
+          return mockStoppedList()
+        }
+      },
+      scope: () => 'mock:account',
+      account: () => ({
+        serverId: server.id,
+        serverName: server.name,
+        userId: user.id,
+        userName: user.name
+      }),
+      appVersion: () => app.getVersion()
+    },
+    () => undefined
+  )
 
   ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('app:platform', () => process.platform)

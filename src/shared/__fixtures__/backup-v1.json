@@ -1,0 +1,88 @@
+{
+  "format": "jellyfin-tv-backup",
+  "version": 1,
+  "exportedAt": "2026-12-02T18:30:00.000Z",
+  "appVersion": "1.2.0",
+  "account": {
+    "serverId": "a1b2c3",
+    "serverName": "Living Room",
+    "userId": "u-42",
+    "userName": "carlo"
+  },
+  "data": {
+    "settings": {
+      "maxBitrate": 40000000,
+      "autoplayNext": false,
+      "preferredAudioLanguages": ["en", "es"],
+      "preferredSubtitleLanguages": [
+        { "language": "en", "show": true },
+        { "language": "de", "show": false }
+      ],
+      "homeOrder": [
+        "continue",
+        "watching",
+        "nextup",
+        "upcoming",
+        "media",
+        "latest-movies",
+        "latest-episodes",
+        "favourites"
+      ],
+      "hiddenHomeRows": ["nextup"],
+      "hideWatchedRows": ["continue"],
+      "homeRowShapes": {
+        "continue": "poster",
+        "latest-movies": "landscape"
+      },
+      "watchingSort": [
+        { "rule": "pending", "enabled": true },
+        { "rule": "lastPlayed", "enabled": true },
+        { "rule": "inProgress", "enabled": false },
+        { "rule": "airDate", "enabled": false },
+        { "rule": "title", "enabled": false }
+      ],
+      "railLibraries": ["lib-tv", "lib-movies"],
+      "hdrMode": "force",
+      "playerEngine": "mpv",
+      "calendar": {
+        "enabled": true,
+        "view": "premieres",
+        "weekStart": "sunday",
+        "hiddenNetworks": ["Disney+"],
+        "statuses": ["available", "upcoming"],
+        "tvmaze": true,
+        "homePremieres": true
+      }
+    },
+    "calendarInterests": [
+      {
+        "id": "tvmaze:42",
+        "title": "The Far Shore",
+        "ids": { "tvmaze": "42", "tvdb": "4242" }
+      },
+      {
+        "id": "tmdb:9001",
+        "title": "Ashfall",
+        "ids": { "tmdb": "9001" }
+      }
+    ],
+    "calendarHidden": [
+      { "id": "series-1", "title": "Ashfall" },
+      { "id": "series-2", "title": "Returning Show" }
+    ],
+    "stopped": [
+      {
+        "id": "series-3",
+        "kind": "series",
+        "title": "The Long Winter",
+        "stoppedAt": 1764700000000
+      },
+      {
+        "id": "movie-9",
+        "kind": "movie",
+        "title": "A Quiet Film",
+        "stoppedAt": 1764600000000
+      }
+    ]
+  }
+}
