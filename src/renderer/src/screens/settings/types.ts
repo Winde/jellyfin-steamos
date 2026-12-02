@@ -43,8 +43,8 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   },
   {
     id: 'account',
-    label: 'Account',
-    description: 'The signed-in user, server and session.',
+    label: 'User',
+    description: 'The signed-in user, profile picture, password, server and session.',
     scope: 'This account'
   },
   {

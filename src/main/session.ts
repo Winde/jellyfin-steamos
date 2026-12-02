@@ -13,6 +13,8 @@ export interface StoredSession {
   userName: string
   /** Last known server policy; refreshed from /Users/Me on launch. */
   isAdministrator?: boolean
+  /** Profile image tag from the server, refreshed with the user. */
+  imageTag?: string | null
   token: string
   deviceId: string
 }
@@ -152,6 +154,7 @@ export function userInfo(session: StoredSession): UserInfo {
     id: session.userId,
     name: session.userName,
     serverName: session.serverName,
-    isAdministrator: session.isAdministrator === true
+    isAdministrator: session.isAdministrator === true,
+    imageTag: session.imageTag ?? null
   }
 }

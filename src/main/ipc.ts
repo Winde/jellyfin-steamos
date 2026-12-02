@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, screen } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CalendarHiddenEntry, CalendarInterest, CalendarView } from '@shared/calendar'
@@ -259,6 +259,31 @@ export function registerIpc(): void {
     }
     return status
   })
+  ipcMain.handle('auth:setAvatar', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose a profile picture',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }]
+    }
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options)
+    const path = result.filePaths[0]
+    if (result.canceled || !path) return null
+    return client.setUserImage(path)
+  })
+  ipcMain.handle('auth:removeAvatar', () => client.removeUserImage())
+  ipcMain.handle(
+    'auth:changePassword',
+    async (_event, currentPassword: string, newPassword: string) => {
+      if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+        throw new Error('Enter the current and new password.')
+      }
+      if (!newPassword) throw new Error('The new password cannot be empty.')
+      await client.changePassword(currentPassword, newPassword)
+    }
+  )
   ipcMain.handle('auth:quickConnectStart', (_event, serverUrl: string) =>
     client.quickConnectStart(serverUrl)
   )

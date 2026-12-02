@@ -610,6 +610,9 @@ export function registerMockIpc(): void {
     }
     return currentSession
   })
+  ipcMain.handle('auth:setAvatar', () => currentSession)
+  ipcMain.handle('auth:removeAvatar', () => currentSession)
+  ipcMain.handle('auth:changePassword', () => undefined)
   ipcMain.handle('auth:quickConnectStart', () => ({ code: 'DEMO42', secret: 'demo' }))
   ipcMain.handle('auth:quickConnectPoll', () => currentSession)
   ipcMain.handle('auth:quickConnectCancel', () => undefined)

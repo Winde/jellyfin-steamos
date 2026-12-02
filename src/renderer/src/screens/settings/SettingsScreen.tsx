@@ -45,6 +45,7 @@ export interface SettingsScreenProps {
   onLicences: () => void
   onSignOut: () => void
   onSwitchUser?: () => void
+  onAccountChanged?: (session: SessionInfo) => void
 }
 
 function summaryFor(
@@ -88,7 +89,8 @@ export function SettingsScreen({
   onSectionChange,
   onLicences,
   onSignOut,
-  onSwitchUser
+  onSwitchUser,
+  onAccountChanged
 }: SettingsScreenProps): React.JSX.Element {
   const editor = useSettingsEditor(onSettingsChanged)
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
@@ -198,6 +200,7 @@ export function SettingsScreen({
             session={session}
             onSignOut={onSignOut}
             onSwitchUser={onSwitchUser}
+            onSessionChanged={onAccountChanged}
           />
         )
       case 'calendar':

@@ -26,13 +26,15 @@ let users: ReturnType<typeof vi.fn>
 let switchUser: ReturnType<typeof vi.fn>
 let signIn: ReturnType<typeof vi.fn>
 
-function mount(): {
+function mount(sessionInfo: SessionInfo = session): {
   onClose: ReturnType<typeof vi.fn>
   onSwitched: ReturnType<typeof vi.fn>
 } {
   const onClose = vi.fn()
   const onSwitched = vi.fn()
-  render(<UserSwitcherDialog session={session} onClose={onClose} onSwitched={onSwitched} />)
+  render(
+    <UserSwitcherDialog session={sessionInfo} onClose={onClose} onSwitched={onSwitched} />
+  )
   return { onClose, onSwitched }
 }
 
@@ -65,6 +67,18 @@ describe('UserSwitcherDialog', () => {
     expect(screen.getByText('Kids')).toBeTruthy()
     expect(screen.getByText('Current')).toBeTruthy()
     expect(screen.getByText('Signed in')).toBeTruthy()
+  })
+
+  it('keeps the signed-in account picture when the public list leaves it out', async () => {
+    users.mockResolvedValueOnce([{ id: 'u2', name: 'Ada' }])
+    mount({
+      ...session,
+      user: { ...session.user!, imageTag: 'session-tag' }
+    })
+
+    await screen.findByText('Ada')
+    const current = document.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    expect(current?.querySelector('img')?.getAttribute('src')).toContain('tag=session-tag')
   })
 
   it('closes without signing out when the current account is chosen', async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PublicUser, SessionInfo } from '@shared/types'
 import { focusWithin } from '../nav/focus'
+import { userImageUrl, userInitial } from '../lib/avatars'
 import { errorMessage } from '../lib/errors'
 import { DelayedSpinner, Empty, ErrorNote } from './ui'
 
@@ -8,17 +9,6 @@ type Step =
   | { name: 'list' }
   | { name: 'user'; user: PublicUser }
   | { name: 'manual' }
-
-function avatarUrl(serverUrl: string, user: PublicUser): string | null {
-  if (!user.imageTag) return null
-  const base = serverUrl.replace(/\/+$/, '')
-  const tag = encodeURIComponent(user.imageTag)
-  return `${base}/Users/${encodeURIComponent(user.id)}/Images/Primary?tag=${tag}&maxWidth=180&quality=90`
-}
-
-function initial(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || '?'
-}
 
 function lastSeen(value?: string | null): string | null {
   if (!value) return null
@@ -44,6 +34,7 @@ export function UserSwitcherDialog({
   onSwitched: (status: SessionInfo) => void
 }): React.JSX.Element {
   const [users, setUsers] = useState<PublicUser[] | null>(null)
+  const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set())
   const [loadError, setLoadError] = useState<string | null>(null)
   const [step, setStep] = useState<Step>({ name: 'list' })
   const [username, setUsername] = useState('')
@@ -135,9 +126,18 @@ export function UserSwitcherDialog({
 
   const current = session.user
   const listed = users ?? []
-  const currentEntry: PublicUser | null =
-    (current && listed.find((user) => user.id === current.id)) ??
-    (current ? { id: current.id, name: current.name } : null)
+  const listedCurrent = current ? listed.find((user) => user.id === current.id) : undefined
+  // The signed-in user can be absent from the public list (hidden, remote
+  // access off, or device-restricted), so keep the session's own image tag.
+  const currentEntry: PublicUser | null = current
+    ? {
+        id: current.id,
+        name: current.name,
+        imageTag: listedCurrent?.imageTag ?? current.imageTag ?? null,
+        hasPassword: listedCurrent?.hasPassword,
+        lastLogin: listedCurrent?.lastLogin ?? null
+      }
+    : null
   const others = listed
     .filter((user) => user.id !== current?.id)
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -271,7 +271,9 @@ export function UserSwitcherDialog({
           <ul className="user-switch__list">
             {rows.map((user) => {
               const isCurrent = user.id === current?.id
-              const image = serverUrl ? avatarUrl(serverUrl, user) : null
+              const image = serverUrl
+                ? userImageUrl(serverUrl, user.id, user.imageTag, 180)
+                : null
               const seen = lastSeen(user.lastLogin)
               return (
                 <li key={user.id}>
@@ -283,11 +285,18 @@ export function UserSwitcherDialog({
                     aria-current={isCurrent ? 'true' : undefined}
                     onClick={() => choose(user)}
                   >
-                    {image ? (
-                      <img className="user-switch__avatar" src={image} alt="" />
+                    {image && !brokenImages.has(image) ? (
+                      <img
+                        className="user-switch__avatar"
+                        src={image}
+                        alt=""
+                        onError={() => {
+                          setBrokenImages((current) => new Set(current).add(image))
+                        }}
+                      />
                     ) : (
                       <span className="user-switch__avatar" aria-hidden>
-                        {initial(user.name)}
+                        {userInitial(user.name)}
                       </span>
                     )}
                     <span className="user-switch__text">

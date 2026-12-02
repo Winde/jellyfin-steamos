@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { nativeImage } from 'electron'
 import type { SessionInfo } from '@shared/types'
 import type { HomeStore, PageStore } from '../cache'
 import type { SettingsStore } from '../settings'
@@ -21,8 +22,13 @@ vi.mock('electron', () => ({
     isEncryptionAvailable: () => false,
     encryptString: () => Buffer.from(''),
     decryptString: () => ''
-  }
+  },
+  nativeImage: { createFromPath: vi.fn() }
 }))
+
+beforeEach(() => {
+  vi.mocked(nativeImage.createFromPath).mockReset()
+})
 
 const serverUrl = 'http://media.local:8096'
 
@@ -58,7 +64,7 @@ const adaAuth = {
 
 interface Harness {
   client: JellyfinClient
-  state: { session: StoredSession | null }
+  state: { session: StoredSession | null; userTag: string | null }
   calls: { url: string; init?: RequestInit }[]
 }
 
@@ -70,7 +76,7 @@ function json(value: unknown, status = 200): Response {
 }
 
 function harness(overrides: { authenticate?: () => Response } = {}): Harness {
-  const state = { session: signedIn as StoredSession | null }
+  const state = { session: signedIn as StoredSession | null, userTag: 'tag-old' as string | null }
   const calls: { url: string; init?: RequestInit }[] = []
 
   const session = {
@@ -98,7 +104,8 @@ function harness(overrides: { authenticate?: () => Response } = {}): Harness {
             id: current.userId,
             name: current.userName,
             serverName: current.serverName,
-            isAdministrator: current.isAdministrator
+            isAdministrator: current.isAdministrator,
+            imageTag: current.imageTag ?? null
           }
         : null,
       storage: 'keyring'
@@ -112,6 +119,23 @@ function harness(overrides: { authenticate?: () => Response } = {}): Harness {
       return json({ Id: 'server-1', ServerName: 'Living Room', Version: '10.10.7' })
     }
     if (path === '/Users/Public') return json(publicUsers)
+    if (path === '/Users/Me') {
+      return json({
+        Id: 'u1',
+        Name: 'Carlo',
+        PrimaryImageTag: state.userTag,
+        Policy: { IsAdministrator: false }
+      })
+    }
+    if (path === '/UserImage') {
+      if (init?.method === 'DELETE') {
+        state.userTag = null
+      } else {
+        state.userTag = 'tag-new'
+      }
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/Users/Password') return new Response(null, { status: 204 })
     if (path === '/Users/AuthenticateByName') {
       return overrides.authenticate ? overrides.authenticate() : json(adaAuth)
     }
@@ -255,5 +279,73 @@ describe('JellyfinClient accounts', () => {
     })
     expect(state.session).toBe(signedIn)
     expect(calls).toHaveLength(0)
+  })
+
+  it('centre-crops, resizes and uploads a profile picture', async () => {
+    const png = Buffer.from('avatar-bytes')
+    const resize = vi.fn(() => ({ toPNG: () => png }))
+    const crop = vi.fn(() => ({ resize }))
+    vi.mocked(nativeImage.createFromPath).mockReturnValue({
+      isEmpty: () => false,
+      getSize: () => ({ width: 800, height: 600 }),
+      crop
+    } as unknown as ReturnType<typeof nativeImage.createFromPath>)
+
+    const { client, state, calls } = harness()
+    const status = await client.setUserImage('C:/pictures/me.jpg')
+
+    expect(crop).toHaveBeenCalledWith({ x: 100, y: 0, width: 600, height: 600 })
+    expect(resize).toHaveBeenCalledWith({ width: 512, height: 512, quality: 'best' })
+
+    const upload = calls.find(
+      (call) => call.url.includes('/UserImage') && call.init?.method === 'POST'
+    )
+    expect(upload).toBeDefined()
+    expect(new URL(upload!.url).searchParams.get('userId')).toBe('u1')
+    expect(new Headers(upload!.init?.headers).get('Content-Type')).toBe('image/png')
+    expect(upload!.init?.body).toBe(png.toString('base64'))
+    expect(status.user?.imageTag).toBe('tag-new')
+    expect(state.session?.imageTag).toBe('tag-new')
+  })
+
+  it('refuses a file Electron cannot read as an image', async () => {
+    vi.mocked(nativeImage.createFromPath).mockReturnValue({
+      isEmpty: () => true
+    } as unknown as ReturnType<typeof nativeImage.createFromPath>)
+
+    const { client, calls } = harness()
+
+    await expect(client.setUserImage('C:/pictures/notes.txt')).rejects.toThrow(
+      'not an image Jellyfin TV can read'
+    )
+    expect(calls.some((call) => call.url.includes('/UserImage'))).toBe(false)
+  })
+
+  it('removes the profile picture and clears the cached tag', async () => {
+    const { client, state, calls } = harness()
+
+    const status = await client.removeUserImage()
+
+    const request = calls.find(
+      (call) => call.url.includes('/UserImage') && call.init?.method === 'DELETE'
+    )
+    expect(request).toBeDefined()
+    expect(status.user?.imageTag).toBeNull()
+    expect(state.session?.imageTag).toBeNull()
+  })
+
+  it('changes the password on the signed-in account', async () => {
+    const { client, calls } = harness()
+
+    await client.changePassword('old', 'new')
+
+    const request = calls.find((call) => call.url.endsWith('/Users/Password'))
+    expect(request).toBeDefined()
+    expect(JSON.parse(String(request?.init?.body))).toEqual({
+      CurrentPw: 'old',
+      NewPw: 'new',
+      ResetPassword: false
+    })
+    expect(headerOf(request!)).toContain('Token="token-carlo"')
   })
 })

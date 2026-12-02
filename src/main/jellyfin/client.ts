@@ -1,4 +1,4 @@
-import { net, screen } from 'electron'
+import { nativeImage, net, screen } from 'electron'
 import type {
   AudioTrack,
   AuthStatus,
@@ -156,29 +156,32 @@ export class JellyfinClient {
   async status(): Promise<AuthStatus> {
     const session = this.options.session.read()
     if (!session) return this.options.session.info()
-    const info = this.options.session.info(session)
     try {
-      const me = await this.request<SessionUser>(session.serverUrl, '/Users/Me', {
-        token: session.token
-      })
-      if (me.Id && me.Name) {
-        const next: StoredSession = {
-          ...session,
-          userId: me.Id,
-          userName: me.Name,
-          isAdministrator: me.Policy?.IsAdministrator === true
-        }
-        this.options.session.save(next)
-        return this.options.session.info(next)
-      }
-      return info
+      return this.options.session.info(await this.refreshUser(session))
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) {
         await this.signOut()
         return this.options.session.info()
       }
-      return info
+      return this.options.session.info(session)
     }
+  }
+
+  /** Re-read the signed-in account and cache the values the shell shows. */
+  private async refreshUser(session: StoredSession): Promise<StoredSession> {
+    const me = await this.request<SessionUser>(session.serverUrl, '/Users/Me', {
+      token: session.token
+    })
+    if (!me.Id || !me.Name) return session
+    const next: StoredSession = {
+      ...session,
+      userId: me.Id,
+      userName: me.Name,
+      isAdministrator: me.Policy?.IsAdministrator === true,
+      imageTag: me.PrimaryImageTag ?? null
+    }
+    this.options.session.save(next)
+    return next
   }
 
   async signIn(serverUrl: string, username: string, password: string): Promise<AuthStatus> {
@@ -201,6 +204,7 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? username.trim(),
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId
     }
@@ -266,12 +270,61 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? target.Name,
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
     }
     this.adoptSession(next)
     this.revoke(previous)
     return this.options.session.info(next)
+  }
+
+  /** Square-crop and upload an image as this account's profile picture. */
+  async setUserImage(path: string): Promise<AuthStatus> {
+    const session = this.requireSession()
+    const source = nativeImage.createFromPath(path)
+    if (source.isEmpty()) throw new Error('That file is not an image Jellyfin TV can read.')
+    const { width, height } = source.getSize()
+    const side = Math.min(width, height)
+    if (!side) throw new Error('That image has no pixels.')
+    // Jellyfin shows profile pictures as squares; crop the centre so the same
+    // image looks right in every client, and keep the upload small.
+    const square = source.crop({
+      x: Math.floor((width - side) / 2),
+      y: Math.floor((height - side) / 2),
+      width: side,
+      height: side
+    })
+    const edge = Math.min(512, side)
+    const image =
+      edge < side ? square.resize({ width: edge, height: edge, quality: 'best' }) : square
+    await this.requestImage(
+      session,
+      `/UserImage${query({ userId: session.userId })}`,
+      'POST',
+      image.toPNG().toString('base64'),
+      'image/png'
+    )
+    return this.options.session.info(await this.refreshUser(session))
+  }
+
+  async removeUserImage(): Promise<AuthStatus> {
+    const session = this.requireSession()
+    await this.requestImage(
+      session,
+      `/UserImage${query({ userId: session.userId })}`,
+      'DELETE'
+    )
+    return this.options.session.info(await this.refreshUser(session))
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const session = this.requireSession()
+    await this.request(session.serverUrl, '/Users/Password', {
+      method: 'POST',
+      token: session.token,
+      body: { CurrentPw: currentPassword, NewPw: newPassword, ResetPassword: false }
+    })
   }
 
   /** End a device session whose token is no longer in use. */
@@ -318,6 +371,7 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? 'Jellyfin user',
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
     }
@@ -436,6 +490,37 @@ export class JellyfinClient {
     if (response.status === 204) return undefined as T
     const text = await response.text()
     return (text ? JSON.parse(text) : undefined) as T
+  }
+
+  /**
+   * Post image bytes the way Jellyfin's image endpoints expect them: the body
+   * is base64 text and the content type names the image format.
+   */
+  private async requestImage(
+    session: StoredSession,
+    path: string,
+    method: 'POST' | 'DELETE',
+    body?: string,
+    contentType?: string
+  ): Promise<void> {
+    const headers = new Headers()
+    headers.set('Accept', 'application/json')
+    headers.set('Authorization', authHeader(this.options.session.deviceId(), session.token))
+    if (body !== undefined) headers.set('Content-Type', contentType ?? 'application/octet-stream')
+    const response = await this.fetchImpl(`${session.serverUrl}${path}`, {
+      method,
+      headers,
+      body
+    })
+    if (!response.ok) {
+      let message = response.statusText
+      try {
+        message = (await response.text()) || message
+      } catch {
+        // Keep the status text.
+      }
+      throw new HttpError(response.status, message)
+    }
   }
 
   // ---------------------------------------------------------------- catalog

@@ -1072,6 +1072,7 @@ export default function App(): React.JSX.Element {
             onLicences={openLicences}
             onSignOut={requestSignOut}
             onSwitchUser={openUserSwitch}
+            onAccountChanged={setSession}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
             onSettingsChanged={(next) => {
               setAppSettings(next)

@@ -215,6 +215,8 @@ export interface UserInfo {
   serverName: string
   /** The account may use server-wide administration surfaces. */
   isAdministrator?: boolean
+  /** Profile image tag from the server; absent when the account has no picture. */
+  imageTag?: string | null
 }
 
 /** A user the server offers on its login screen, for the account switcher. */
@@ -474,6 +476,15 @@ export interface JellyfinApi {
      * active until the server accepts the new credentials.
      */
     switchUser(userId: string, password: string): Promise<AuthStatus>
+    /**
+     * Ask for an image file and upload it as the account's profile picture.
+     * Resolves null when the file dialog is cancelled.
+     */
+    setAvatar(): Promise<AuthStatus | null>
+    /** Remove the account's profile picture. */
+    removeAvatar(): Promise<AuthStatus>
+    /** Change this account's password; other devices are signed out by the server. */
+    changePassword(currentPassword: string, newPassword: string): Promise<void>
     quickConnectStart(serverUrl: string): Promise<QuickConnectStart>
     quickConnectPoll(secret: string): Promise<AuthStatus | null>
     quickConnectCancel(): Promise<void>

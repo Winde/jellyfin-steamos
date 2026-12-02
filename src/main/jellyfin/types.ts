@@ -153,6 +153,7 @@ export interface SessionUser {
   Name?: string
   ServerId?: string
   ServerName?: string
+  PrimaryImageTag?: string | null
   Policy?: {
     IsAdministrator?: boolean
     EnableAllFolders?: boolean

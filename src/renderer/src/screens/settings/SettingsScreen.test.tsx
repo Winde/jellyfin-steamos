@@ -160,7 +160,7 @@ describe('Settings master–detail', () => {
     const playback = await screen.findByRole('button', { name: /^Playback/ })
     expect(document.activeElement).toBe(playback)
     expect(screen.getByRole('heading', { name: 'Playback' })).toBeTruthy()
-    for (const label of ['Languages', 'Home & menus', 'Account', 'Backup', 'Server', 'About']) {
+    for (const label of ['Languages', 'Home & menus', 'User', 'Backup', 'Server', 'About']) {
       expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy()
     }
     expect(await screen.findByRole('button', { name: '80 Mbps' })).toBeTruthy()
@@ -235,7 +235,7 @@ describe('Settings master–detail', () => {
 
   it('opens the account section and asks the app to sign out', async () => {
     const { onSignOut } = mount({ initialSection: 'account' })
-    const account = await screen.findByRole('button', { name: /^Account/ })
+    const account = await screen.findByRole('button', { name: /^User/ })
     expect(document.activeElement).toBe(account)
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(onSignOut).toHaveBeenCalledTimes(1)

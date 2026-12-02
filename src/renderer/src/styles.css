@@ -1593,6 +1593,66 @@ button {
   background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 
+.account-profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 760px;
+  margin-bottom: 18px;
+}
+
+.account-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-profile__text {
+  min-width: 0;
+}
+
+.account-profile__name {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.account-profile__meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.account-password {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.account-password .button-row {
+  margin-top: 2px;
+}
+
+.account-password .note {
+  margin-top: 0;
+}
+
 .settings-confirm {
   display: flex;
   flex-direction: column;
@@ -2299,6 +2359,12 @@ button {
   border: 1px solid rgba(229, 72, 77, 0.4);
   background: rgba(229, 72, 77, 0.12);
   color: #ffc9ca;
+}
+
+.note--ok {
+  border: 1px solid rgba(66, 211, 146, 0.35);
+  background: rgba(66, 211, 146, 0.1);
+  color: #b9f3d5;
 }
 
 .empty {
