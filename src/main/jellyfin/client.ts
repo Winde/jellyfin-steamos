@@ -19,6 +19,7 @@ import type {
   PlaybackData,
   PlaybackOptions,
   ProgressReport,
+  PublicUser,
   QuickConnectStart,
   RemoteMatch,
   Row,
@@ -77,6 +78,7 @@ import type {
   BaseItem,
   PlaybackInfoResponse,
   PublicSystemInfo,
+  PublicUserDto,
   QueryResult,
   QuickConnectResult,
   RemoteSearchResult,
@@ -180,6 +182,7 @@ export class JellyfinClient {
   }
 
   async signIn(serverUrl: string, username: string, password: string): Promise<AuthStatus> {
+    const previous = this.options.session.read()
     const server = await this.publicInfo(serverUrl)
     const deviceId = this.options.session.deviceId()
     const result = await this.request<AuthenticationResult>(server.url, '/Users/AuthenticateByName', {
@@ -202,7 +205,81 @@ export class JellyfinClient {
       deviceId
     }
     this.adoptSession(session)
+    if (previous && previous.token !== session.token) this.revoke(previous)
     return this.options.session.info(session)
+  }
+
+  /** Accounts the server offers on its login screen, the current one included. */
+  async users(): Promise<PublicUser[]> {
+    const session = this.requireSession()
+    const users = await this.request<PublicUserDto[]>(session.serverUrl, '/Users/Public', {
+      token: null
+    })
+    return users.flatMap((user) =>
+      user.Id && user.Name
+        ? [
+            {
+              id: user.Id,
+              name: user.Name,
+              imageTag: user.PrimaryImageTag ?? null,
+              hasPassword: user.HasPassword ?? undefined,
+              lastLogin: user.LastLoginDate ?? null
+            }
+          ]
+        : []
+    )
+  }
+
+  /**
+   * Sign in as another account on the same server. Nothing changes until the
+   * server accepts the credentials, so a wrong password leaves the current
+   * viewer signed in. The old token is revoked once the new session is saved.
+   */
+  async switchUser(userId: string, password: string): Promise<AuthStatus> {
+    const previous = this.requireSession()
+    if (userId === previous.userId) return this.options.session.info(previous)
+
+    const users = await this.request<PublicUserDto[]>(previous.serverUrl, '/Users/Public', {
+      token: null
+    })
+    const target = users.find((user) => user.Id === userId)
+    if (!target?.Name) throw new Error('That account is not available on this server.')
+
+    const result = await this.request<AuthenticationResult>(
+      previous.serverUrl,
+      '/Users/AuthenticateByName',
+      {
+        method: 'POST',
+        token: null,
+        body: { Username: target.Name, Pw: password }
+      }
+    )
+    if (!result.AccessToken || !result.User?.Id) {
+      throw new Error('The server did not return a session.')
+    }
+    if (result.User.Id !== target.Id) {
+      throw new Error('The server signed in a different account.')
+    }
+
+    const next: StoredSession = {
+      ...previous,
+      userId: result.User.Id,
+      userName: result.User.Name ?? target.Name,
+      isAdministrator: result.User.Policy?.IsAdministrator === true,
+      token: result.AccessToken,
+      deviceId: this.options.session.deviceId()
+    }
+    this.adoptSession(next)
+    this.revoke(previous)
+    return this.options.session.info(next)
+  }
+
+  /** End a device session whose token is no longer in use. */
+  private revoke(session: StoredSession): void {
+    void this.request(session.serverUrl, '/Sessions/Logout', {
+      method: 'POST',
+      token: session.token
+    }).catch(() => undefined)
   }
 
   async quickConnectStart(serverUrl: string): Promise<QuickConnectStart> {
@@ -218,6 +295,7 @@ export class JellyfinClient {
 
   async quickConnectPoll(secret: string): Promise<AuthStatus | null> {
     if (!this.quickConnect) throw new Error('Start Quick Connect first.')
+    const previous = this.options.session.read()
     const { serverUrl } = this.quickConnect
     const state = await this.request<QuickConnectResult>(
       serverUrl,
@@ -245,6 +323,7 @@ export class JellyfinClient {
     }
     this.quickConnect = null
     this.adoptSession(session)
+    if (previous && previous.token !== session.token) this.revoke(previous)
     return this.options.session.info(session)
   }
 
@@ -253,6 +332,8 @@ export class JellyfinClient {
   }
 
   async signOut(): Promise<void> {
+    const signedIn = this.options.session.read()
+    if (signedIn) this.revoke(signedIn)
     this.options.session.clear()
     this.progress.clear()
     this.options.homeStore.clear()

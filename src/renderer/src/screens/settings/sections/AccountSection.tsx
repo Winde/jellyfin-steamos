@@ -15,10 +15,12 @@ function versionLabel(version: string | undefined): string {
 
 export function AccountSection({
   session,
-  onSignOut
+  onSignOut,
+  onSwitchUser
 }: {
   session: SessionInfo
   onSignOut: () => void
+  onSwitchUser?: () => void
 }): React.JSX.Element {
   const server = session.server
   return (
@@ -52,6 +54,17 @@ export function AccountSection({
         and Home preferences stay on this device.
       </p>
       <div className="button-row" data-focus-row>
+        {onSwitchUser ? (
+          <button
+            type="button"
+            className="tab"
+            data-focus
+            tabIndex={-1}
+            onClick={onSwitchUser}
+          >
+            Switch user
+          </button>
+        ) : null}
         <button
           type="button"
           className="tab settings-danger"

@@ -15,6 +15,7 @@ import { focusFirst, getFocused, move, setFocused } from './nav/focus'
 import { NavRail, type RailSection } from './components/NavRail'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { IdentifyDialog } from './components/IdentifyDialog'
+import { UserSwitcherDialog } from './components/UserSwitcherDialog'
 import { LicencesDialog } from './components/LicencesDialog'
 import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
 import { DelayedSpinner } from './components/ui'
@@ -96,6 +97,7 @@ export default function App(): React.JSX.Element {
   const [native, setNative] = useState<{ itemId: string; startAtMs?: number } | null>(null)
   const [nativeNotice, setNativeNotice] = useState<string | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [userSwitch, setUserSwitch] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -116,6 +118,7 @@ export default function App(): React.JSX.Element {
   const nativePrewarmed = useRef(false)
   const inputGraceUntil = useRef(0)
   const dialogReturn = useRef<HTMLElement | null>(null)
+  const userSwitchReturn = useRef<HTMLElement | null>(null)
   const deleteReturn = useRef<HTMLElement | null>(null)
   const deletingRef = useRef(false)
   const identifyReturn = useRef<HTMLElement | null>(null)
@@ -556,6 +559,44 @@ export default function App(): React.JSX.Element {
     else focusFirst()
   }, [])
 
+  const openUserSwitch = useCallback(() => {
+    userSwitchReturn.current = getFocused()
+    setUserSwitch(true)
+  }, [])
+
+  const closeUserSwitch = useCallback(() => {
+    setUserSwitch(false)
+    const previous = userSwitchReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  /** Back returns from either sign-in form to the account list first. */
+  const userSwitchBack = useCallback(() => {
+    const dialog = document.querySelector<HTMLElement>('.dialog--users')
+    if (dialog && dialog.dataset['step'] !== 'list') {
+      document.querySelector<HTMLButtonElement>('.user-switch__back')?.click()
+      return
+    }
+    closeUserSwitch()
+  }, [closeUserSwitch])
+
+  /**
+   * The shell belongs to the new account now: drop the old account's pages,
+   * reload the device preferences and start again at Home. The main process has
+   * already cleared its caches and restarted library events.
+   */
+  const userSwitched = useCallback(
+    (next: SessionInfo) => {
+      setUserSwitch(false)
+      clearDetailCache()
+      setSession(next)
+      void loadPreferences()
+      reset({ name: 'home' })
+    },
+    [loadPreferences, reset]
+  )
+
   const openIdentify = useCallback((target: IdentifyTarget) => {
     identifyReturn.current = getFocused()
     setIdentify(target)
@@ -752,6 +793,10 @@ export default function App(): React.JSX.Element {
         closeUpdate()
         return
       }
+      if (userSwitch) {
+        userSwitchBack()
+        return
+      }
       if (confirmSignOut) {
         cancelSignOut()
         return
@@ -801,6 +846,22 @@ export default function App(): React.JSX.Element {
         return
       }
       if (action === 'back') closeUpdate()
+      return
+    }
+    // Switching accounts is modal: the account list and its password step stay
+    // on top, and Back returns to the list before it closes the dialog.
+    if (userSwitch) {
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        move(action, document.querySelector<HTMLElement>('.dialog--users') ?? undefined)
+        return
+      }
+      if (action === 'accept') {
+        const active = document.activeElement as HTMLElement | null
+        if (active instanceof HTMLInputElement) active.form?.requestSubmit()
+        else active?.click()
+        return
+      }
+      if (action === 'back') userSwitchBack()
       return
     }
     if (confirmSignOut) {
@@ -1010,6 +1071,7 @@ export default function App(): React.JSX.Element {
             onSectionChange={rememberSettingsSection}
             onLicences={openLicences}
             onSignOut={requestSignOut}
+            onSwitchUser={openUserSwitch}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
             onSettingsChanged={(next) => {
               setAppSettings(next)
@@ -1053,7 +1115,7 @@ export default function App(): React.JSX.Element {
             calendarEnabled={appSettings?.calendar.enabled !== false}
             onSearch={openSearch}
             onSettings={() => openSettings()}
-            onAccount={() => openSettings('account')}
+            onAccount={openUserSwitch}
             onLibrary={openLibrary}
             onSignOut={requestSignOut}
             userName={session.user?.name ?? null}
@@ -1085,6 +1147,14 @@ export default function App(): React.JSX.Element {
             { label: 'Cancel', onSelect: cancelSignOut, variant: 'primary' },
             { label: 'Sign out', onSelect: () => void signOut(), variant: 'danger' }
           ]}
+        />
+      ) : null}
+
+      {userSwitch ? (
+        <UserSwitcherDialog
+          session={session}
+          onClose={closeUserSwitch}
+          onSwitched={userSwitched}
         />
       ) : null}
 

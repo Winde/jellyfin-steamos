@@ -244,6 +244,21 @@ export function registerIpc(): void {
       return status
     }
   )
+  ipcMain.handle('auth:users', () => client.users())
+  ipcMain.handle('auth:switchUser', async (_event, userId: string, password: string) => {
+    if (typeof userId !== 'string' || !userId) throw new Error('Choose an account first.')
+    if (typeof password !== 'string') throw new Error('Enter the account password.')
+    const status = await client.switchUser(userId, password)
+    events.restart()
+    homeStore.clear()
+    pageStore.clear()
+    calendar.invalidate()
+    client.clearContentCache()
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('content:changed')
+    }
+    return status
+  })
   ipcMain.handle('auth:quickConnectStart', (_event, serverUrl: string) =>
     client.quickConnectStart(serverUrl)
   )

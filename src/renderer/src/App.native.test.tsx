@@ -60,6 +60,8 @@ function mountApp(): void {
       status: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
       storage: async () => 'keyring',
       signIn: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
+      users: async () => [],
+      switchUser: async () => ({ signedIn: true, server: null, user: null, storage: 'keyring' }),
       quickConnectStart: async () => ({ code: '', secret: '' }),
       quickConnectPoll: async () => null,
       quickConnectCancel: async () => undefined,

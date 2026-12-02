@@ -20,6 +20,7 @@ import type {
   ItemDetail,
   LibraryView,
   PlaybackData,
+  PublicUser,
   RemoteMatch,
   SessionInfo,
   Settings,
@@ -39,6 +40,13 @@ const user = {
   isAdministrator: true
 }
 const session: SessionInfo = { signedIn: true, server, user, storage: 'keyring' }
+let currentSession = session
+
+const demoUsers: PublicUser[] = [
+  { id: user.id, name: user.name, hasPassword: false },
+  { id: 'demo-guest', name: 'Guest', hasPassword: false },
+  { id: 'demo-kids', name: 'Kids', hasPassword: true }
+]
 
 function escape(text: string): string {
   return text.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`)
@@ -588,12 +596,22 @@ function mockStoppedList(): StoppedItem[] {
 
 export function registerMockIpc(): void {
   app.setName('Jellyfin TV (demo)')
-  ipcMain.handle('auth:session', () => session)
-  ipcMain.handle('auth:status', () => session)
+  ipcMain.handle('auth:session', () => currentSession)
+  ipcMain.handle('auth:status', () => currentSession)
   ipcMain.handle('auth:storage', () => 'keyring')
-  ipcMain.handle('auth:signIn', () => session)
+  ipcMain.handle('auth:signIn', () => currentSession)
+  ipcMain.handle('auth:users', () => demoUsers)
+  ipcMain.handle('auth:switchUser', (_event, userId: string) => {
+    const picked = demoUsers.find((entry) => entry.id === userId)
+    if (!picked) throw new Error('That account is not available in the demo.')
+    currentSession = {
+      ...session,
+      user: { ...user, id: picked.id, name: picked.name }
+    }
+    return currentSession
+  })
   ipcMain.handle('auth:quickConnectStart', () => ({ code: 'DEMO42', secret: 'demo' }))
-  ipcMain.handle('auth:quickConnectPoll', () => session)
+  ipcMain.handle('auth:quickConnectPoll', () => currentSession)
   ipcMain.handle('auth:quickConnectCancel', () => undefined)
   ipcMain.handle('auth:signOut', () => undefined)
   ipcMain.handle('auth:servers', () => [server])

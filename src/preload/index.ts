@@ -18,6 +18,8 @@ const api: JellyfinApi = {
     storage: () => ipcRenderer.invoke('auth:storage'),
     signIn: (serverUrl, username, password) =>
       ipcRenderer.invoke('auth:signIn', serverUrl, username, password),
+    users: () => ipcRenderer.invoke('auth:users'),
+    switchUser: (userId, password) => ipcRenderer.invoke('auth:switchUser', userId, password),
     quickConnectStart: (serverUrl) => ipcRenderer.invoke('auth:quickConnectStart', serverUrl),
     quickConnectPoll: (secret) => ipcRenderer.invoke('auth:quickConnectPoll', secret),
     quickConnectCancel: () => ipcRenderer.invoke('auth:quickConnectCancel'),

@@ -214,7 +214,7 @@ export function NavRail({
           className="rail__account"
           data-focus
           tabIndex={-1}
-          title="Account settings"
+          title="Switch user"
           onClick={onAccount ?? onSettings}
         >
           <span className="rail__user">{userName ?? 'Not signed in'}</span>

@@ -217,6 +217,20 @@ export interface UserInfo {
   isAdministrator?: boolean
 }
 
+/** A user the server offers on its login screen, for the account switcher. */
+export interface PublicUser {
+  id: string
+  name: string
+  /** Avatar tag, when the account has a profile image. */
+  imageTag?: string | null
+  /**
+   * Older servers report whether the account has a password. Current servers
+   * no longer provide it, so treat a missing value as "a password may exist".
+   */
+  hasPassword?: boolean
+  lastLogin?: string | null
+}
+
 export type CredentialStorage = 'keyring' | 'plaintext' | 'unavailable'
 
 export interface SessionInfo {
@@ -453,6 +467,13 @@ export interface JellyfinApi {
     status(): Promise<AuthStatus>
     storage(): Promise<CredentialStorage>
     signIn(serverUrl: string, username: string, password: string): Promise<AuthStatus>
+    /** Accounts the signed-in server offers on its login screen. */
+    users(): Promise<PublicUser[]>
+    /**
+     * Sign in as another account on the same server. The current session stays
+     * active until the server accepts the new credentials.
+     */
+    switchUser(userId: string, password: string): Promise<AuthStatus>
     quickConnectStart(serverUrl: string): Promise<QuickConnectStart>
     quickConnectPoll(secret: string): Promise<AuthStatus | null>
     quickConnectCancel(): Promise<void>

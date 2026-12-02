@@ -110,6 +110,17 @@ export interface AuthenticationResult {
   ServerId?: string
 }
 
+/** A user as `GET /Users/Public` describes one to a login screen. */
+export interface PublicUserDto {
+  Id?: string
+  Name?: string
+  PrimaryImageTag?: string | null
+  /** Older servers only; current ones no longer send it. */
+  HasPassword?: boolean | null
+  LastLoginDate?: string | null
+  LastActivityDate?: string | null
+}
+
 export interface PublicSystemInfo {
   LocalAddress?: string
   ServerName?: string

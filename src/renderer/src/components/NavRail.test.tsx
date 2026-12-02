@@ -46,10 +46,10 @@ afterEach(() => {
 })
 
 describe('NavRail footer', () => {
-  it('opens Account from the user chip and Settings from its own item', () => {
+  it('opens the user list from the user chip and Settings from its own item', () => {
     const { onAccount, onSettings } = mount()
 
-    fireEvent.click(screen.getByTitle('Account settings'))
+    fireEvent.click(screen.getByTitle('Switch user'))
     expect(onAccount).toHaveBeenCalledTimes(1)
     expect(onSettings).not.toHaveBeenCalled()
 
