@@ -132,8 +132,8 @@ export interface CalendarSettings {
   /** `all`, series premieres, new seasons, or movie digital releases. */
   view: CalendarView
   weekStart: CalendarWeekStart
-  /** Network names to show; empty means every network. */
-  networks: string[]
+  /** Network names to hide; empty means every network is shown. */
+  hiddenNetworks: string[]
   /** Visible statuses; empty means every status. */
   statuses: CalendarStatus[]
   /** TVmaze premieres need no key; kept switchable for troubleshooting. */
@@ -165,11 +165,6 @@ export const TMDB_PREMIERE_NETWORKS: { id: string; name: string }[] = [
   { id: '49', name: 'HBO' }
 ]
 
-/** Settings written before networks were name-based stored TMDb ids. */
-const LEGACY_NETWORK_NAMES: Record<string, string> = Object.fromEntries(
-  TMDB_PREMIERE_NETWORKS.map((network) => [network.id, network.name])
-)
-
 export const CALENDAR_STATUS_LABELS: Record<CalendarStatus, string> = {
   available: 'In library',
   missing: 'Missing',
@@ -184,7 +179,7 @@ export function defaultCalendarSettings(): CalendarSettings {
     enabled: true,
     view: 'all',
     weekStart: 'monday',
-    networks: [],
+    hiddenNetworks: [],
     statuses: [],
     tvmaze: true,
     homePremieres: false
@@ -228,17 +223,17 @@ export function normalizeCalendarSettings(value: unknown): CalendarSettings {
   const defaults = defaultCalendarSettings()
   if (!value || typeof value !== 'object') return defaults
   const raw = value as Partial<CalendarSettings> & { unit?: unknown }
-  const networks: string[] = []
+  const hiddenNetworks: string[] = []
   const seenNetworks = new Set<string>()
-  if (Array.isArray(raw.networks)) {
-    for (const value of raw.networks) {
+  if (Array.isArray(raw.hiddenNetworks)) {
+    for (const value of raw.hiddenNetworks) {
       if (typeof value !== 'string') continue
-      const name = LEGACY_NETWORK_NAMES[value] ?? value.trim()
+      const name = value.trim()
       if (!name) continue
       const key = name.toLowerCase()
       if (seenNetworks.has(key)) continue
       seenNetworks.add(key)
-      networks.push(name)
+      hiddenNetworks.push(name)
     }
   }
   const statuses = Array.isArray(raw.statuses)
@@ -248,7 +243,7 @@ export function normalizeCalendarSettings(value: unknown): CalendarSettings {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
     view: normalizeView(raw.view, raw.unit, defaults.view),
     weekStart: raw.weekStart === 'sunday' ? 'sunday' : 'monday',
-    networks,
+    hiddenNetworks,
     statuses,
     tvmaze: typeof raw.tvmaze === 'boolean' ? raw.tvmaze : defaults.tvmaze,
     homePremieres:

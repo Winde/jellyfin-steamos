@@ -253,6 +253,20 @@ describe('calendar service', () => {
     expect(stoppedFeed.days.flatMap((day) => day.events)).toHaveLength(0)
   })
 
+  it('shows every network by default and hides the ones switched off', async () => {
+    const all = await service(baseSettings({ tvmaze: true })).feed({ ...MONTH, view: 'premieres' })
+    expect(all.days.flatMap((day) => day.events).map((event) => event.service?.name)).toContain(
+      'Hulu'
+    )
+
+    const filtered = await service(
+      baseSettings({ tvmaze: true, hiddenNetworks: ['Hulu'] })
+    ).feed({ ...MONTH, view: 'premieres' })
+    expect(
+      filtered.days.flatMap((day) => day.events).map((event) => event.service?.name)
+    ).not.toContain('Hulu')
+  })
+
   it('adds an interested new series to Home without homePremieres', async () => {
     const instance = service(baseSettings({ tvmaze: true }))
     await instance.feed({ ...MONTH, view: 'all' })

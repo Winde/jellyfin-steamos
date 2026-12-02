@@ -20,12 +20,12 @@ describe('calendar settings', () => {
     expect(normalizeCalendarSettings({ view: 'movies' }).view).toBe('movies')
   })
 
-  it('migrates old TMDb network ids to names', () => {
-    expect(normalizeCalendarSettings({ networks: ['2739', '213'] }).networks).toEqual([
-      'Disney+',
-      'Netflix'
-    ])
-    expect(normalizeCalendarSettings({ networks: ['Hulu', 'hulu'] }).networks).toEqual(['Hulu'])
+  it('keeps hidden network names unique and trimmed', () => {
+    const settings = normalizeCalendarSettings({
+      hiddenNetworks: ['Hulu', 'hulu', ' Hulu ']
+    })
+    expect(settings.hiddenNetworks).toEqual(['Hulu'])
+    expect(normalizeCalendarSettings({ hiddenNetworks: [] }).hiddenNetworks).toEqual([])
   })
 
   it('keeps an explicit Home premiere choice', () => {
@@ -38,14 +38,14 @@ describe('calendar settings', () => {
       enabled: 'yes',
       view: 'nope',
       weekStart: 'friday',
-      networks: ['213', 'bogus'],
+      hiddenNetworks: ['Netflix', 'netflix', 'bogus'],
       statuses: ['available', 'nope'],
       homePremieres: 'yes'
     })
     expect(settings.enabled).toBe(true)
     expect(settings.view).toBe('all')
     expect(settings.weekStart).toBe('monday')
-    expect(settings.networks).toEqual(['Netflix', 'bogus'])
+    expect(settings.hiddenNetworks).toEqual(['Netflix', 'bogus'])
     expect(settings.statuses).toEqual(['available'])
     expect(settings.homePremieres).toBe(false)
   })

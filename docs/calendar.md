@@ -287,7 +287,7 @@ interface CalendarSettings {
   enabled: boolean            // default true
   view: 'all' | 'premieres' | 'seasons' | 'movies'   // default 'all'
   weekStart: 'monday' | 'sunday'
-  networks: string[]          // network names; empty = all
+  hiddenNetworks: string[]   // network names to hide; empty = all
   statuses: CalendarStatus[]  // visible statuses; empty = all
   tvmaze: boolean             // default true; needs no key
   homePremieres: boolean      // default false; new series on Home
@@ -308,7 +308,8 @@ Interested titles are per account too, in `calendar-interest.json`:
 
 Networks are **names**, collected from the calendar data, not a fixed TMDb list.
 Settings → Calendar → Networks lists every name seen in cached months with a
-count and an On/Off switch; all off means every network. A network you follow
+count and an On/Off switch; every network is shown by default, and switching
+one off hides its releases. **Show all** clears the list. A network you follow
 with **Add to Upcoming** stays visible even if its network is filtered out.
 
 ## 8. Cache

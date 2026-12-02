@@ -405,7 +405,9 @@ export class CalendarService {
     const hidden = this.options.hidden.ids(scope)
     const stopped = this.options.stopped(scope)
     const statuses = visibleStatuses(settings.calendar)
-    const networks = new Set(settings.calendar.networks.map((name) => name.toLowerCase()))
+    const hiddenNetworks = new Set(
+      settings.calendar.hiddenNetworks.map((name) => name.toLowerCase())
+    )
     return events.filter((event) => {
       if (!statuses.has(event.status)) return false
       if (event.showId && hidden.has(event.showId)) return false
@@ -414,13 +416,13 @@ export class CalendarService {
       // "Add to Upcoming" overrides it, and your own episodes always stay.
       // Films have no network, so the filter never hides them.
       if (
-        networks.size &&
+        hiddenNetworks.size &&
         event.unit !== 'movie' &&
         !event.sources.includes('library') &&
         !event.interested
       ) {
         const name = event.service?.name?.toLowerCase()
-        if (!name || !networks.has(name)) return false
+        if (name && hiddenNetworks.has(name)) return false
       }
       return true
     })

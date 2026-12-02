@@ -59,11 +59,11 @@ export function CalendarSection({
 
   const toggleNetwork = (name: string): void => {
     const key = name.toLowerCase()
-    const selected = calendar.networks.some((item) => item.toLowerCase() === key)
-    const next = selected
-      ? calendar.networks.filter((item) => item.toLowerCase() !== key)
-      : [...calendar.networks, name]
-    patch({ networks: next })
+    const hidden = calendar.hiddenNetworks.some((item) => item.toLowerCase() === key)
+    const next = hidden
+      ? calendar.hiddenNetworks.filter((item) => item.toLowerCase() !== key)
+      : [...calendar.hiddenNetworks, name]
+    patch({ hiddenNetworks: next })
   }
 
   const saveKey = async (value: string | null = key.trim() || null): Promise<void> => {
@@ -297,8 +297,8 @@ export function CalendarSection({
         <div className="settings-field">
           <p className="settings__label">Networks</p>
           <p className="settings__hint">
-            Every network found in the calendar data is listed here. Leave all off to show every
-            network. Open a month or two and come back to discover more.
+            Every network found in the calendar data is listed here and shown by default. Turn one
+            off to hide its releases. Open a month or two and come back to discover more.
           </p>
           <div className="tabs" data-focus-row>
             <button
@@ -306,16 +306,16 @@ export function CalendarSection({
               className="tab"
               data-focus
               tabIndex={-1}
-              disabled={!calendar.networks.length}
-              onClick={() => patch({ networks: [] })}
+              disabled={!calendar.hiddenNetworks.length}
+              onClick={() => patch({ hiddenNetworks: [] })}
             >
-              All networks
+              Show all
             </button>
           </div>
           {networks.length ? (
             <div className="settings__order">
               {networks.map((network) => {
-                const on = calendar.networks.some(
+                const hidden = calendar.hiddenNetworks.some(
                   (name) => name.toLowerCase() === network.name.toLowerCase()
                 )
                 return (
@@ -329,12 +329,12 @@ export function CalendarSection({
                       className="tab"
                       data-focus
                       tabIndex={-1}
-                      data-active={on ? 'true' : undefined}
-                      aria-pressed={on}
-                      aria-label={`${on ? 'Hide' : 'Show'} ${network.name}`}
+                      data-active={hidden ? undefined : 'true'}
+                      aria-pressed={!hidden}
+                      aria-label={`${hidden ? 'Show' : 'Hide'} ${network.name}`}
                       onClick={() => toggleNetwork(network.name)}
                     >
-                      {on ? 'On' : 'Off'}
+                      {hidden ? 'Off' : 'On'}
                     </button>
                   </SettingRow>
                 )
