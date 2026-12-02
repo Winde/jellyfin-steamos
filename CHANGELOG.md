@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Settings → Calendar lists networks as shown by default. Switching one off
+  hides its releases, instead of the old reversed list where every switch began
+  off and selecting one hid the rest.
+- **Show all** restores every network. Followed titles and releases from your own
+  library stay visible even when their network is hidden.
+
 ## 1.1.0
 
 - A day card in Home's Upcoming shelf opens a day sheet with every release it
