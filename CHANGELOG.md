@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.1.0
+
+- **Settings → User** is the signed-in account: profile picture, password,
+  server and session. Switching users and signing out stay together in the
+  Session group.
+- **Choose image** uploads a PNG or JPEG as the account's profile picture.
+  Jellyfin TV crops it to a square, resizes it, and shows it in Settings and
+  the Switch user dialog; **Remove image** deletes it from the server.
+- **Change password** uses the account's current password, or an empty one
+  when the account has none. Jellyfin keeps this device signed in and signs
+  out the account's other devices.
+- The Switch user dialog shows the signed-in account's picture even when the
+  server's public user list omits that account, and falls back to the initial
+  only when no image is available.
+- An administrator can still lock preference changes for an account; the
+  server's refusal is shown instead of pretending the change worked.
+
 ## 2.0.0
 
 - **Switch user** from the user chip in the left rail, or from **Settings →
