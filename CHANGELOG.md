@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0
+
+- **Switch user** from the user chip in the left rail, or from **Settings →
+  Account**. It lists the accounts the server offers on its sign-in screen,
+  marks the signed-in one, and shows avatars and last sign-in dates.
+- Choosing another account asks for its password and only replaces the current
+  session after the server accepts it. A wrong password leaves the current
+  account signed in; the previous device session is revoked once the switch
+  succeeds.
+- **Sign in with a username** reaches accounts the server keeps off its login
+  screen, such as hidden users and accounts created after the list was read. An
+  account with no password is entered with the password field left blank.
+- Signing out now also revokes this device's session on the server instead of
+  leaving a stale device behind.
+- Accounts are still created in the Jellyfin dashboard; this client does not
+  create users.
+
 ## 1.4.0
 
 - **Check for updates** replaces **Refresh content** in the left rail. It opens
