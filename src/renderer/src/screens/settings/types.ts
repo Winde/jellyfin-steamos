@@ -1,4 +1,4 @@
-/** The settings destinations. Server is hidden for non-administrators. */
+/** The settings destinations. Server keeps its administrator actions gated inside. */
 export type SettingsSection =
   | 'playback'
   | 'languages'
@@ -56,8 +56,8 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   {
     id: 'server',
     label: 'Server',
-    description: 'Maintenance for every user of this Jellyfin server.',
-    scope: 'Server-wide'
+    description: 'Refresh cached content on this device, or maintain the Jellyfin server.',
+    scope: 'This device and server'
   },
   {
     id: 'about',
@@ -67,8 +67,8 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   }
 ]
 
-export function visibleSections(isAdministrator: boolean): SettingsSectionMeta[] {
-  return SETTINGS_SECTIONS.filter((section) => section.id !== 'server' || isAdministrator)
+export function visibleSections(): SettingsSectionMeta[] {
+  return SETTINGS_SECTIONS
 }
 
 export function isSettingsSection(value: string | undefined): value is SettingsSection {

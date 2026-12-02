@@ -1,10 +1,10 @@
 import {
   Calendar as CalendarIcon,
+  Download,
   Heart,
   Home,
   LogOut,
   Movie,
-  Refresh,
   Search,
   Settings,
   Tv,
@@ -31,8 +31,8 @@ interface NavRailProps {
   userName: string | null
   serverName: string | null
   version: string | null
-  refreshingContent?: boolean
-  onRefreshContent?: () => void
+  checkingUpdate?: boolean
+  onCheckForUpdates?: () => void
   updateAvailable?: boolean
 }
 
@@ -53,8 +53,8 @@ export function NavRail({
   userName,
   serverName,
   version,
-  refreshingContent = false,
-  onRefreshContent,
+  checkingUpdate = false,
+  onCheckForUpdates,
   updateAvailable = false
 }: NavRailProps): React.JSX.Element {
   const item = (section: RailSection): string =>
@@ -161,15 +161,15 @@ export function NavRail({
           className="rail__item"
           data-focus
           tabIndex={-1}
-          title="Refresh content"
-          disabled={refreshingContent}
-          aria-busy={refreshingContent}
-          onClick={onRefreshContent}
+          title="Check for updates"
+          disabled={checkingUpdate}
+          aria-busy={checkingUpdate}
+          onClick={onCheckForUpdates}
         >
-          {refreshingContent ? (
+          {checkingUpdate ? (
             <span className="rail__spinner" aria-hidden />
           ) : (
-            <Refresh
+            <Download
               className="rail__icon"
               width={20}
               height={20}
@@ -178,25 +178,25 @@ export function NavRail({
             />
           )}
           <span className="rail__label">
-            {refreshingContent ? 'Refreshing…' : 'Refresh content'}
+            {checkingUpdate ? 'Checking…' : 'Check for updates'}
           </span>
-        </button>
-        <button
-          type="button"
-          className={item('settings')}
-          data-focus
-          tabIndex={-1}
-          title={updateAvailable ? 'Settings — update available' : 'Settings'}
-          onClick={onSettings}
-        >
-          <Settings className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
-          <span className="rail__label">Settings</span>
           {updateAvailable ? (
             <>
               <span className="rail__badge" aria-hidden />
               <span className="sr-only">Update available</span>
             </>
           ) : null}
+        </button>
+        <button
+          type="button"
+          className={item('settings')}
+          data-focus
+          tabIndex={-1}
+          title="Settings"
+          onClick={onSettings}
+        >
+          <Settings className="rail__icon" width={20} height={20} strokeWidth={1.7} aria-hidden />
+          <span className="rail__label">Settings</span>
         </button>
         <button
           type="button"

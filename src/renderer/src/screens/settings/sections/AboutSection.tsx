@@ -1,4 +1,3 @@
-import type { UpdateInfo } from '@shared/types'
 import { useAsync } from '../../../lib/useAsync'
 import { Disclosure } from '../primitives'
 
@@ -17,24 +16,12 @@ function platformLabel(platform: string | null | undefined): string {
 
 export function AboutSection({
   version,
-  knownUpdate,
-  checkingUpdate,
-  onCheckForUpdates,
   onLicences
 }: {
   version: string | null
-  knownUpdate: UpdateInfo | null
-  checkingUpdate: boolean
-  onCheckForUpdates: () => void
   onLicences: () => void
 }): React.JSX.Element {
   const platform = useAsync(() => window.jellyfin.app.platform(), [])
-  const available = knownUpdate?.available === true
-  const updateLabel = checkingUpdate
-    ? 'Checking…'
-    : available
-      ? `Update to v${knownUpdate.latest}`
-      : 'Check for updates'
 
   return (
     <div>
@@ -52,23 +39,9 @@ export function AboutSection({
       </div>
 
       <p className="settings__hint">
-        {available
-          ? `Jellyfin TV v${knownUpdate.latest} is available. Nothing installs until you choose Update now.`
-          : 'Reads the latest stable release from GitHub. Nothing installs automatically.'}
+        Updates are checked from <strong>Check for updates</strong> in the left rail. Nothing
+        installs automatically.
       </p>
-      <div className="button-row" data-focus-row>
-        <button
-          type="button"
-          className="tab"
-          data-focus
-          tabIndex={-1}
-          disabled={checkingUpdate}
-          aria-busy={checkingUpdate}
-          onClick={onCheckForUpdates}
-        >
-          {updateLabel}
-        </button>
-      </div>
 
       <div className="settings__order">
         <div className="settings-row">

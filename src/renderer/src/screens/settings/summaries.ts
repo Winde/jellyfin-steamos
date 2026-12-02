@@ -78,7 +78,7 @@ export function backupSummary(): string {
 }
 
 export function serverSummary(isAdministrator: boolean): string {
-  return isAdministrator ? 'Administrator' : 'Admin access required'
+  return isAdministrator ? 'Refresh content · Administrator' : 'Refresh content'
 }
 
 function versionLabel(version: string | null): string {

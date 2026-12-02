@@ -1005,11 +1005,11 @@ export default function App(): React.JSX.Element {
             version={version}
             initialSection={route.section}
             knownUpdate={knownUpdate}
-            checkingUpdate={update?.name === 'checking'}
+            refreshingContent={refreshingContent}
+            onRefreshContent={refreshContent}
             onSectionChange={rememberSettingsSection}
             onLicences={openLicences}
             onSignOut={requestSignOut}
-            onCheckForUpdates={requestUpdateCheck}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
             onSettingsChanged={(next) => {
               setAppSettings(next)
@@ -1059,8 +1059,8 @@ export default function App(): React.JSX.Element {
             userName={session.user?.name ?? null}
             serverName={session.server?.name ?? null}
             version={version}
-            refreshingContent={refreshingContent}
-            onRefreshContent={refreshContent}
+            checkingUpdate={update?.name === 'checking'}
+            onCheckForUpdates={requestUpdateCheck}
             updateAvailable={Boolean(knownUpdate?.available)}
           />
         ) : null}

@@ -72,9 +72,9 @@ shortcut and applies the library artwork. See
 [docs/install-steamos.md](docs/install-steamos.md) for the manual path,
 controller layout, updates and troubleshooting.
 
-Once installed, **Settings → About → Check for updates** downloads and verifies a
-new AppImage and asks you to reopen the app from Steam. The Settings item in the
-left rail shows a dot when a release is waiting.
+Once installed, **Check for updates** in the left rail downloads and verifies a
+new AppImage and asks you to reopen the app from Steam. The same rail item shows
+a dot when a release is waiting.
 
 ## Native mpv playback (experimental)
 
@@ -104,7 +104,7 @@ prewarm, security and current limits.
   badges; the **Upcoming episodes** shelf lists the nearest unaired ones.
 - Live content updates over Jellyfin's WebSocket: a completed library scan
   refreshes Home, Browse, Favourites and the open Detail page without a
-  restart. **Refresh content** in the rail is the manual fallback.
+  restart. **Settings → Server → Refresh content** is the manual fallback.
 - Browse every video library with Newest / Oldest / A–Z / Z–A.
 - Search with a d-pad on-screen keyboard and live results.
 - Movie, series, season and episode pages, cast and More like this.
@@ -140,13 +140,14 @@ prewarm, security and current limits.
 - Reorder Home shelves, hide and restore them, hide watched cards per shelf, and
   choose which libraries get their own rail entry, from
   **Settings → Home & menus** (Shelves and Rail).
-- **Settings → Server → Scan libraries** asks Jellyfin to rescan all
-  libraries and remove items whose files are gone. The server does the check;
-  the client cannot inspect its filesystem. **Refresh metadata** is a separate
-  administrator action that re-fetches metadata and replaces images for every
-  library; it can take several minutes and may overwrite custom images. Movie,
-  series and episode detail pages also have a targeted **Refresh metadata**
-  action; a series refresh includes its seasons and episodes.
+- **Settings → Server → Refresh content** re-reads Home, Browse, Favourites and
+  the library list from the server. **Scan libraries** asks Jellyfin to rescan
+  all libraries and remove items whose files are gone. The server does the
+  check; the client cannot inspect its filesystem. **Refresh metadata** is a
+  separate administrator action that re-fetches metadata and replaces images for
+  every library; it can take several minutes and may overwrite custom images.
+  Movie, series and episode detail pages also have a targeted **Refresh
+  metadata** action; a series refresh includes its seasons and episodes.
 - **Fix match** on a movie or series page searches the library's metadata
   providers and applies the right title: provider ids, metadata and images, with
   seasons and episodes for a series. It searches by name, not the year parsed
@@ -164,9 +165,9 @@ prewarm, security and current limits.
   settings, calendar interests, hidden calendar titles and stopped shows. The
   versioned JSON file never contains tokens, API keys or caches. See
   [docs/backup.md](docs/backup.md).
-- **Settings → About → Check for updates** reads GitHub Releases, shows the notes
-  and installs a verified AppImage in place. The Settings rail item shows a dot
-  when a release is waiting.
+- **Check for updates** in the left rail reads GitHub Releases, shows the notes
+  and installs a verified AppImage in place. The same rail item shows a dot when
+  a release is waiting.
 - Recently added episodes for TV libraries.
 - Disk-first Home cache, with detail pages kept in memory for Back and re-reads.
   Home revalidates on focus, reconnect and server library changes.
@@ -225,7 +226,8 @@ documented exception is the media URL itself, which Chromium needs to play.
 - HEVC/MKV direct play depends on the runtime codec/container probe. MKV is
   advertised when Chromium can play it; EAC3/AC3/DTS/TrueHD still transcode
   audio because Chromium cannot decode them.
-- Updates are a manual **Check for updates**; nothing installs silently.
+- Updates are a manual **Check for updates** in the left rail; nothing installs
+  silently.
 - 4K/HDR direct play depends on the display's HDR support, the compositor path
   and Chromium's codec support. SteamOS Game Mode may report HDR to Steam while
   Electron still sees SDR; Force HDR in Settings advertises it anyway, but the

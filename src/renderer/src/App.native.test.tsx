@@ -241,6 +241,18 @@ describe('native handoff', () => {
   })
 })
 
+describe('updates', () => {
+  it('checks for updates from the rail and opens the dialog', async () => {
+    render(<App />)
+    await screen.findByText('First Light')
+
+    fireEvent.click(screen.getByTitle('Check for updates'))
+
+    const dialog = await screen.findByRole('dialog', { name: "You're up to date" })
+    expect(within(dialog).getByText('Jellyfin TV v0.4.0 is the latest version.')).toBeTruthy()
+  })
+})
+
 describe('fix match', () => {
   it('opens the identify dialog and hands focus back to its button on Back', async () => {
     await openFirstItem()

@@ -5,14 +5,20 @@ import type { LibraryView } from '@shared/types'
 import { NavRail } from './NavRail'
 
 function mount(
-  overrides: { updateAvailable?: boolean; libraries?: LibraryView[] } = {}
+  overrides: {
+    updateAvailable?: boolean
+    checkingUpdate?: boolean
+    libraries?: LibraryView[]
+  } = {}
 ): {
   container: HTMLElement
   onAccount: ReturnType<typeof vi.fn>
   onSettings: ReturnType<typeof vi.fn>
+  onCheckForUpdates: ReturnType<typeof vi.fn>
 } {
   const onAccount = vi.fn()
   const onSettings = vi.fn()
+  const onCheckForUpdates = vi.fn()
   const { container } = render(
     <NavRail
       active="settings"
@@ -27,10 +33,12 @@ function mount(
       userName="Viewer"
       serverName="Demo Server"
       version="0.9.0"
+      checkingUpdate={overrides.checkingUpdate}
+      onCheckForUpdates={onCheckForUpdates}
       updateAvailable={overrides.updateAvailable}
     />
   )
-  return { container, onAccount, onSettings }
+  return { container, onAccount, onSettings, onCheckForUpdates }
 }
 
 afterEach(() => {
@@ -49,16 +57,29 @@ describe('NavRail footer', () => {
     expect(onSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('marks Settings when an update is available and has no separate update action', () => {
-    mount({ updateAvailable: true })
+  it('checks for updates from the footer and marks the action when a release is waiting', () => {
+    const { onCheckForUpdates } = mount({ updateAvailable: true })
 
+    const check = screen.getByTitle('Check for updates')
+    expect(check.querySelector('.rail__badge')).toBeTruthy()
     expect(screen.getByText('Update available')).toBeTruthy()
-    expect(screen.queryByTitle('Check for updates')).toBeNull()
+    fireEvent.click(check)
+    expect(onCheckForUpdates).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Refresh content')).toBeNull()
   })
 
-  it('leaves Settings unmarked when no update is known', () => {
+  it('shows the check as busy while it runs', () => {
+    mount({ checkingUpdate: true })
+    const check = screen.getByTitle('Check for updates') as HTMLButtonElement
+
+    expect(check.disabled).toBe(true)
+    expect(screen.getByText('Checking…')).toBeTruthy()
+  })
+
+  it('does not mark Settings when no update is known', () => {
     mount()
     expect(screen.queryByText('Update available')).toBeNull()
+    expect(screen.getByTitle('Settings')).toBeTruthy()
   })
 })
 

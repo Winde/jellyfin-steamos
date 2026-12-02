@@ -72,8 +72,8 @@ Order:
 5. (space)
 6. Libraries configured for the rail: one entry per Jellyfin library, with a
    Movies or TV icon.
-7. Refresh content
-8. Settings, with an accent dot when an update is available
+7. Check for updates, with an accent dot when an update is available
+8. Settings
 9. Sign out (or Switch user)
 10. User / server chip (opens Settings → Account)
 11. Version
@@ -498,19 +498,21 @@ Destinations:
   - Current user, server and credential storage. **Sign out** is here, with the
     same confirmation as the rail shortcut.
 - **Server**
+  - **Refresh content** re-reads Home, Browse, Favourites and the library list on
+    this device. It is the manual fallback when a live update does not arrive,
+    and is available to every user.
   - **Scan libraries** asks Jellyfin to rescan all libraries. The server removes
     items whose files are gone when the scan completes; the client cannot read
     the server filesystem.
   - **Refresh metadata** re-fetches metadata and replaces existing images from
     the provider for every library. It is separate from a scan, can take several
     minutes, and may overwrite custom images.
-  - Both ask for confirmation first and only appear for administrators. Live
-    updates or **Refresh content** in the rail apply the result.
+  - Scan and Refresh metadata ask for confirmation first and only appear for
+    administrators. Live updates or **Refresh content** apply the result.
 - **About**
-  - App and platform version, **Check for updates**, and licences and notices.
-    The Settings rail item shows a dot when an update is available.
-  - The update action lives here; Refresh content stays in the rail because it
-    is an action, not a preference.
+  - App and platform version, and licences and notices.
+  - **Check for updates** lives in the left rail, where the same item shows a dot
+    when an update is available. About points to it.
 
 Settings are stored in `settings.json` in main, per app install (not per
 account). The detail header names the scope of each destination; stopped shows

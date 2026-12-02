@@ -56,12 +56,12 @@ let stopped: Awaited<ReturnType<JellyfinApi['watching']['stopped']>>
 
 function mount(overrides: Partial<SettingsScreenProps> = {}): {
   onSignOut: ReturnType<typeof vi.fn>
-  onCheckForUpdates: ReturnType<typeof vi.fn>
+  onRefreshContent: ReturnType<typeof vi.fn>
   onLicences: ReturnType<typeof vi.fn>
   onSettingsChanged: ReturnType<typeof vi.fn>
 } {
   const onSignOut = vi.fn()
-  const onCheckForUpdates = vi.fn()
+  const onRefreshContent = vi.fn()
   const onLicences = vi.fn()
   const onSettingsChanged = vi.fn()
 
@@ -115,16 +115,15 @@ function mount(overrides: Partial<SettingsScreenProps> = {}): {
       session={session(true)}
       version="0.9.0"
       knownUpdate={null}
-      checkingUpdate={false}
       onLicences={onLicences}
       onSignOut={onSignOut}
-      onCheckForUpdates={onCheckForUpdates}
+      onRefreshContent={onRefreshContent}
       onSettingsChanged={onSettingsChanged}
       {...overrides}
     />
   )
 
-  return { onSignOut, onCheckForUpdates, onLicences, onSettingsChanged }
+  return { onSignOut, onRefreshContent, onLicences, onSettingsChanged }
 }
 
 beforeEach(() => {
@@ -202,10 +201,14 @@ describe('Settings master–detail', () => {
     expect(onSettingsChanged).not.toHaveBeenCalled()
   })
 
-  it('hides the Server section from a non-administrator', async () => {
-    mount({ session: session(false) })
-    expect(await screen.findByRole('button', { name: /^Playback/ })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Server/ })).toBeNull()
+  it('keeps Refresh content available to a non-administrator without server maintenance', async () => {
+    mount({ session: session(false), initialSection: 'server' })
+    expect(await screen.findByRole('button', { name: 'Refresh content' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Scan libraries' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Refresh metadata' })).toBeNull()
+    expect(
+      screen.getByText('Administrator access is required for server-wide scans and metadata refreshes.')
+    ).toBeTruthy()
   })
 
   it('confirms a server-wide scan before starting it', async () => {
@@ -279,9 +282,15 @@ describe('Settings master–detail', () => {
     expect(await screen.findByText(/Imported settings, calendar interests/)).toBeTruthy()
   })
 
-  it('asks the app to check for updates from About', async () => {
-    const { onCheckForUpdates } = mount({ initialSection: 'about' })
-    fireEvent.click(await screen.findByRole('button', { name: 'Check for updates' }))
-    expect(onCheckForUpdates).toHaveBeenCalledTimes(1)
+  it('refreshes cached content from Server', async () => {
+    const { onRefreshContent } = mount({ initialSection: 'server' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh content' }))
+    expect(onRefreshContent).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the refresh in progress', async () => {
+    mount({ initialSection: 'server', refreshingContent: true })
+    const refresh = (await screen.findByRole('button', { name: 'Refreshing…' })) as HTMLButtonElement
+    expect(refresh.disabled).toBe(true)
   })
 })

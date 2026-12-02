@@ -22,7 +22,15 @@ const COPY: Record<ServerAction, { label: string; confirmTitle: string; confirmB
   }
 }
 
-export function ServerSection({ session }: { session: SessionInfo }): React.JSX.Element {
+export function ServerSection({
+  session,
+  refreshingContent = false,
+  onRefreshContent
+}: {
+  session: SessionInfo
+  refreshingContent?: boolean
+  onRefreshContent?: () => void
+}): React.JSX.Element {
   const [confirming, setConfirming] = useState<ConfirmAction>(null)
   const [busy, setBusy] = useState<ServerAction | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -30,6 +38,7 @@ export function ServerSection({ session }: { session: SessionInfo }): React.JSX.
   const confirmRef = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
   const running = useRef(false)
+  const isAdministrator = session.user?.isAdministrator === true
 
   useLayoutEffect(() => {
     if (confirming && confirmRef.current) focusFirst(undefined, confirmRef.current)
@@ -47,10 +56,6 @@ export function ServerSection({ session }: { session: SessionInfo }): React.JSX.
     returnFocus.current = null
     setFocused(target, false)
   }, [confirming, busy])
-
-  if (!session.user?.isAdministrator) {
-    return <p className="settings__hint">Administrator access is required for server maintenance.</p>
-  }
 
   const open = (action: ServerAction, trigger: HTMLElement): void => {
     returnFocus.current = trigger
@@ -95,8 +100,8 @@ export function ServerSection({ session }: { session: SessionInfo }): React.JSX.
   return (
     <div>
       <p className="settings__hint">
-        These actions affect every user of this Jellyfin server. The client cannot inspect the
-        server&apos;s filesystem itself.
+        Refresh content re-reads Home, Browse, Favourites and the library list from this device.
+        Use it when a server change has not arrived by itself.
       </p>
       <div className="button-row" data-focus-row>
         <button
@@ -104,58 +109,85 @@ export function ServerSection({ session }: { session: SessionInfo }): React.JSX.
           className="tab"
           data-focus
           tabIndex={-1}
-          disabled={busy !== null}
-          aria-busy={busy === 'scan'}
-          onClick={(event) => open('scan', event.currentTarget)}
+          disabled={refreshingContent || busy !== null}
+          aria-busy={refreshingContent}
+          onClick={onRefreshContent}
         >
-          {busy === 'scan' ? 'Starting scan…' : COPY.scan.label}
-        </button>
-        <button
-          type="button"
-          className="tab"
-          data-focus
-          tabIndex={-1}
-          disabled={busy !== null}
-          aria-busy={busy === 'refresh'}
-          onClick={(event) => open('refresh', event.currentTarget)}
-        >
-          {busy === 'refresh' ? 'Starting refresh…' : COPY.refresh.label}
+          {refreshingContent ? 'Refreshing…' : 'Refresh content'}
         </button>
       </div>
 
-      {confirming ? (
-        <div
-          className="settings-confirm"
-          role="group"
-          aria-label={COPY[confirming].confirmTitle}
-          ref={confirmRef}
-        >
-          <p className="settings-confirm__title">{COPY[confirming].confirmTitle}</p>
-          <p className="settings__hint">{COPY[confirming].confirmBody}</p>
+      <h3 className="settings-group__title settings-server__heading">Server maintenance</h3>
+      {isAdministrator ? (
+        <>
+          <p className="settings__hint">
+            These actions affect every user of this Jellyfin server. The client cannot inspect the
+            server&apos;s filesystem itself.
+          </p>
           <div className="button-row" data-focus-row>
-            <button type="button" className="tab" data-focus tabIndex={-1} onClick={cancel}>
-              Cancel
+            <button
+              type="button"
+              className="tab"
+              data-focus
+              tabIndex={-1}
+              disabled={busy !== null}
+              aria-busy={busy === 'scan'}
+              onClick={(event) => open('scan', event.currentTarget)}
+            >
+              {busy === 'scan' ? 'Starting scan…' : COPY.scan.label}
             </button>
             <button
               type="button"
-              className="tab settings-danger"
+              className="tab"
               data-focus
               tabIndex={-1}
-              onClick={() => void run(confirming)}
+              disabled={busy !== null}
+              aria-busy={busy === 'refresh'}
+              onClick={(event) => open('refresh', event.currentTarget)}
             >
-              {COPY[confirming].label}
+              {busy === 'refresh' ? 'Starting refresh…' : COPY.refresh.label}
             </button>
           </div>
-        </div>
-      ) : null}
 
-      {message ? <p className="settings__hint">{message}</p> : null}
-      {error ? <ErrorNote>{error}</ErrorNote> : null}
+          {confirming ? (
+            <div
+              className="settings-confirm"
+              role="group"
+              aria-label={COPY[confirming].confirmTitle}
+              ref={confirmRef}
+            >
+              <p className="settings-confirm__title">{COPY[confirming].confirmTitle}</p>
+              <p className="settings__hint">{COPY[confirming].confirmBody}</p>
+              <div className="button-row" data-focus-row>
+                <button type="button" className="tab" data-focus tabIndex={-1} onClick={cancel}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="tab settings-danger"
+                  data-focus
+                  tabIndex={-1}
+                  onClick={() => void run(confirming)}
+                >
+                  {COPY[confirming].label}
+                </button>
+              </div>
+            </div>
+          ) : null}
 
-      <p className="settings__hint">
-        Refresh metadata is separate from a scan. For a single series, the item page&apos;s Refresh
-        metadata is more targeted.
-      </p>
+          {message ? <p className="settings__hint">{message}</p> : null}
+          {error ? <ErrorNote>{error}</ErrorNote> : null}
+
+          <p className="settings__hint">
+            Refresh metadata is separate from a scan. For a single series, the item page&apos;s
+            Refresh metadata is more targeted.
+          </p>
+        </>
+      ) : (
+        <p className="settings__hint">
+          Administrator access is required for server-wide scans and metadata refreshes.
+        </p>
+      )}
     </div>
   )
 }

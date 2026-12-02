@@ -37,13 +37,13 @@ export interface SettingsScreenProps {
   version: string | null
   initialSection?: SettingsSection
   knownUpdate: UpdateInfo | null
-  checkingUpdate: boolean
+  refreshingContent?: boolean
+  onRefreshContent?: () => void
   onSettingsChanged?: (settings: Settings) => void
   onDataChanged?: () => void
   onSectionChange?: (section: SettingsSection) => void
   onLicences: () => void
   onSignOut: () => void
-  onCheckForUpdates: () => void
 }
 
 function summaryFor(
@@ -80,13 +80,13 @@ export function SettingsScreen({
   version,
   initialSection,
   knownUpdate,
-  checkingUpdate,
+  refreshingContent = false,
+  onRefreshContent,
   onSettingsChanged,
   onDataChanged,
   onSectionChange,
   onLicences,
-  onSignOut,
-  onCheckForUpdates
+  onSignOut
 }: SettingsScreenProps): React.JSX.Element {
   const editor = useSettingsEditor(onSettingsChanged)
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [])
@@ -94,7 +94,7 @@ export function SettingsScreen({
   const scrollRef = useRef<HTMLDivElement>(null)
   const pendingEnter = useRef(false)
   const isAdmin = session.user?.isAdministrator === true
-  const sections = useMemo(() => visibleSections(isAdmin), [isAdmin])
+  const sections = useMemo(() => visibleSections(), [])
   const fallbackSection = sections[0]?.id ?? 'playback'
   const requested = isSettingsSection(initialSection) ? initialSection : fallbackSection
   const [active, setActive] = useState<SettingsSection>(
@@ -197,17 +197,15 @@ export function SettingsScreen({
       case 'data':
         return <DataSection onImported={() => void editor.reload()} />
       case 'server':
-        return <ServerSection session={session} />
-      case 'about':
         return (
-          <AboutSection
-            version={version}
-            knownUpdate={knownUpdate}
-            checkingUpdate={checkingUpdate}
-            onCheckForUpdates={onCheckForUpdates}
-            onLicences={onLicences}
+          <ServerSection
+            session={session}
+            refreshingContent={refreshingContent}
+            onRefreshContent={onRefreshContent}
           />
         )
+      case 'about':
+        return <AboutSection version={version} onLicences={onLicences} />
       default:
         return null
     }

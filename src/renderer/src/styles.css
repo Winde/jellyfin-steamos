@@ -1510,6 +1510,10 @@ button {
   font-weight: 700;
 }
 
+.settings-server__heading {
+  margin-top: 28px;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;

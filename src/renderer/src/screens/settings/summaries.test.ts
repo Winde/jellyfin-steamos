@@ -77,8 +77,8 @@ describe('settings summaries', () => {
 
   it('describes account, server and app state', () => {
     expect(accountSummary(session)).toBe('carlo · Jellyfin')
-    expect(serverSummary(true)).toBe('Administrator')
-    expect(serverSummary(false)).toBe('Admin access required')
+    expect(serverSummary(true)).toBe('Refresh content · Administrator')
+    expect(serverSummary(false)).toBe('Refresh content')
     expect(aboutSummary('0.9.0', false)).toBe('v0.9.0')
     expect(aboutSummary('0.9.0', true)).toBe('v0.9.0 · update available')
   })

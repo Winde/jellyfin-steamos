@@ -87,7 +87,7 @@ return to the old engine at any time.
 
 ## Updates
 
-Jellyfin TV updates itself: **Settings → About → Check for updates** compares
+Jellyfin TV updates itself: **Check for updates** in the left rail compares
 this build with the latest stable release, downloads the new AppImage
 beside the running one, verifies it against the release's `SHA256SUMS.txt`,
 swaps it in and closes. Open Jellyfin TV again from Steam to use the new

@@ -12,13 +12,14 @@ Implementation notes and deliberate differences from the first draft:
 - Six destinations: Playback, Languages, Home & menus, Account, Server, About.
 - Manage Home was folded into Home & menus as Shelves / Your shows / Stopped /
   Rail tabs; the separate route is gone.
-- Server is hidden unless `SessionInfo.user.isAdministrator` is true. The flag is
-  refreshed from `/Users/Me` on launch.
+- Server stays visible so every user can refresh cached content; only its
+  server-wide scan and metadata refresh require `SessionInfo.user.isAdministrator`.
 - Scan libraries and Refresh metadata use an inline confirmation panel rather
   than an app-level modal, so the TV focus engine stays in the page.
 - The rail's account chip is now a button that opens Settings → Account. The
-  rail's update action moved to About; the Settings rail item shows a dot while
-  an update is available.
+  rail's update action is **Check for updates** in the footer, marked with a dot
+  while an update is available.
+- Refresh content moved from the rail to Settings → Server.
 - Back leaves Settings; Left at the detail's leading edge returns focus to the
   selected master item. The focus engine learned `data-focus-enter` and
   `data-focus-return` for this.
@@ -105,7 +106,7 @@ Settings screen. The proposal keeps most of them contextual.
 |---|---|---|---|---|
 | Sign out | Rail footer, with a confirmation dialog | Button + modal | This account | Clears the token and caches. Account in Settings only points at it. |
 | Check for updates | Rail footer | Button opening a modal | This app | Reads GitHub Releases, shows notes, downloads and replaces a writable AppImage. |
-| Refresh content | Rail footer | Button with spinner | This app / cache | Re-reads Home, Browse, Favourites and the library list. Manual fallback for the WebSocket. |
+| Refresh content | Settings → Server | Button with busy state | This app / cache | Re-reads Home, Browse, Favourites and the library list. Manual fallback for the WebSocket. |
 | Account chip | Rail footer | A `<div>` | This account | `ux.md` says it opens Settings; it is not focusable and does nothing. |
 | Library entries | Rail | Buttons | Server content | Filtered by Libraries in the rail. |
 | Version | Rail footer | Text | This app | Not shown in Settings. |
@@ -133,8 +134,8 @@ action.
   Stop watching and Add to Your shows are contextual and permission-gated.
 - **One-off flows** stay flows: onboarding, server discovery, Quick Connect,
   the update dialog.
-- **Global actions** are not preferences. Refresh content and Check for updates
-  can live in the rail or in About, but they are not settings rows.
+- **Global actions** are not preferences. Refresh content lives with the server
+  maintenance actions; Check for updates stays in the rail.
 
 ### 2.4 Scope and storage facts
 
@@ -207,7 +208,7 @@ label. This is the core of the proposal.
 | What language do I want? | **Languages** | Audio order, subtitle order and defaults | This device |
 | What should the app show, and where? | **Home & menus** | Shelves, Your shows order, stopped shows, rail libraries | This device; stopped shows this account |
 | Who is signed in? | **Account** | User, server, credential storage, sign out | This account |
-| How do I maintain the server? | **Server** | Scan libraries, refresh metadata | Server-wide, administrator |
+| How do I maintain the server? | **Server** | Refresh content, scan libraries, refresh metadata | This device; server-wide for administrators |
 | What is this app? | **About** | Version, updates, licences, diagnostics | This app |
 
 Why this shape:
@@ -330,31 +331,28 @@ detail scroll to the top and focuses the first control in the new tab.
 - **Sign out**, with the existing confirmation. The rail keeps its shortcut.
 - Do not show a disabled "Switch user" until a real profile picker exists.
 
-### 4.6 Server — Server-wide, administrator
+### 4.6 Server — This device and server
 
-Only shown to administrators. Recommended contents:
+Shown to every signed-in user. Recommended contents:
 
-- "These actions affect every user of this Jellyfin server."
-- **Scan libraries** — description, action, busy state, result. Confirm before
-  starting, because it is server-wide.
-- **Refresh metadata** — description, action, busy state, result. Confirm with a
-  stronger message: it re-fetches metadata and replaces images for every
-  library, may overwrite custom images, and can take several minutes. Cancel is
-  focused first.
-- An "Administrator" badge in the section header or scope chip.
-
-If we choose to show the section to non-admins instead of hiding it, it must say
-"Administrator access required" and contain no enabled actions. Hiding is
-recommended; it keeps the master clean and matches how Jellyfin clients treat
-admin surfaces.
+- **Refresh content** — re-reads Home, Browse, Favourites and the library list on
+  this device. Available to everyone.
+- The server-wide actions are administrator-only. For an administrator:
+  - "These actions affect every user of this Jellyfin server."
+  - **Scan libraries** — description, action, busy state, result. Confirm before
+    starting, because it is server-wide.
+  - **Refresh metadata** — description, action, busy state, result. Confirm with a
+    stronger message: it re-fetches metadata and replaces images for every
+    library, may overwrite custom images, and can take several minutes. Cancel is
+    focused first.
+- For a non-administrator, say "Administrator access is required for server-wide
+  scans and metadata refreshes" and show no server action.
 
 ### 4.7 About — This app
 
 - Version and platform.
-- **Updates** — current version, Check for updates, up-to-date or
-  update-available state, notes and install through the existing dialog. Move
-  the rail's action here; the rail's Settings item can show a small
-  "update available" badge.
+- **Updates** — the check lives in the rail footer. About points there; the update
+  dialog, notes and install flow are unchanged.
 - **Licences and notices** — the existing dialog.
 - **Diagnostics** — optional, later: app/Electron/Chromium versions and a Copy
   action. Keep contextual details (HDR, mpv) in their sections where they help.
@@ -370,11 +368,11 @@ Summaries are short enough for two lines and never rely on colour:
 | Languages | `English first · subtitles off` |
 | Home & menus | `8 shelves · 3 in rail` |
 | Account | `carlo · Jellyfin` |
-| Server | `Administrator` |
+| Server | `Refresh content · Administrator` / `Refresh content` |
 | About | `v0.10.0` / `v0.10.0 · update available` |
 
 When a section is not applicable, the summary says so: `No libraries visible`,
-`Admin access required`, `No stopped shows`.
+`No stopped shows`.
 
 ## 5. Interaction specification
 
@@ -486,7 +484,7 @@ fixture. This is a small, reusable extension; it is not a settings-specific hack
 | No libraries | "No libraries are visible to this account." |
 | No stopped shows | "Nothing stopped." in the Stopped tab |
 | Native engine unavailable | Disabled Native option, reason text, Details |
-| Non-admin | Server category hidden |
+| Non-admin | Server shows Refresh content only; no server-wide actions |
 | Update available | About summary and rail Settings badge |
 | Update failed | Existing error state in the update dialog |
 
@@ -538,8 +536,9 @@ fixture. This is a small, reusable extension; it is not a settings-specific hack
 | Settings → Library maintenance | Server | Admin-only, confirmations, own section |
 | Settings → Account | Account | Add credential storage and sign out |
 | Settings → About | About | Add version and updates |
-| Rail → Check for updates | About → Updates | Moved; rail Settings gets a badge |
-| Rail → Refresh content | Rail (action, not a setting) | Stays; optionally surfaced in About later |
+| Rail → Check for updates | Rail footer | Stays; rail item shows a badge |
+| Rail → Refresh content | Settings → Server | Moved beside Scan and Refresh metadata |
+| Settings → About → Check for updates | Rail → Check for updates | Moved out of About |
 | Rail → Sign out | Account and rail | Same confirmation in both places |
 | Rail account chip (`div`) | Button opening Settings → Account | Fix the dead control |
 | Manage Home route | Settings with `section: 'home'` | Remove the extra route |
@@ -668,8 +667,8 @@ excluding a per-account storage migration.
   scroll restoration from the rail and from Settings.
 - **Admin gating** depends on a new session field. Test with a non-admin account
   and with a changed policy.
-- **Moving updates** may reduce discoverability. The rail badge and the About
-  summary compensate.
+- **Moving updates** may reduce discoverability. The rail action keeps its own
+  dot and the About summary still names a waiting release.
 - **Per-account settings are a larger change.** Do not bundle the storage split
   into Phase 1; label the current scope honestly first.
 - **No settings search.** At six categories it is unnecessary. Revisit only if
@@ -680,8 +679,8 @@ excluding a per-account storage migration.
 1. **Six categories, HDR inside Playback.** Chosen.
 2. **Manage Home folded into Home & menus tabs.** Chosen.
 3. **Back leaves Settings; Left returns to the master.** Chosen.
-4. **Check for updates in About, with a rail dot.** Chosen.
-5. **Server hidden for non-admins.** Chosen.
+4. **Check for updates in the rail, with a dot on the action.** Chosen.
+5. **Server visible to everyone; server-wide actions administrator-only.** Chosen.
 6. **Settings stay per install for now, scope labelled honestly.** Open follow-up.
 7. **Master stays text-only.** Chosen; icons can be added without changing the
    structure.
