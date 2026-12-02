@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0
+
+- **Check for updates** replaces **Refresh content** in the left rail. It opens
+  the update dialog and shows the accent dot when a release is waiting, so the
+  check is no longer hidden under Settings → About.
+- **Refresh content** now lives in **Settings → Server**, beside **Scan
+  libraries** and **Refresh metadata**. It re-reads Home, Browse, Favourites and
+  the library list on this device and remains available to every user; the
+  server-wide actions stay administrator-only.
+- Settings → About keeps the version, platform and licences, and points to the
+  rail for updates.
+
 ## 1.3.0
 
 - **Settings → Backup** exports the data Jellyfin TV keeps on this device and
