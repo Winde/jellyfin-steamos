@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0
+
+- **Settings → Backup** exports the data Jellyfin TV keeps on this device and
+  account: settings, calendar interests, hidden calendar titles and stopped
+  shows and films. Each category can be selected for export and selected again
+  on import.
+- The file is versioned JSON. Importing a category replaces it; categories that
+  are not selected are untouched. Tokens, API keys, caches and pending playback
+  progress are never included.
+- Exported files keep importing in later versions. The format has a frozen v1
+  fixture and test, and an incompatible shape needs a new format version with
+  the old parser kept.
+
 ## 1.2.0
 
 - Settings → Calendar lists networks as shown by default. Switching one off
