@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0
+
+- Missing episodes keep their release date on the card: **Missing - Air Date
+  5 Dec** replaces the bare **Missing** badge.
+- **Your shows** puts the air date on both waiting states, for example
+  `Missing: S2E05 - Air Date 5 Dec` and `Upcoming: S3E01 - Airs 5 Dec`.
+
 ## 2.2.0
 
 - **Search online** in the player's Subtitles menu finds subtitles from the
