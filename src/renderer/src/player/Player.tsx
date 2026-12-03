@@ -8,10 +8,17 @@ import {
   Pause,
   Play
 } from 'iconoir-react'
-import type { NextEpisode } from '@shared/types'
-import { BITRATE_OPTIONS, UNLIMITED_BITRATE } from '@shared/settings'
+import type { NextEpisode, RemoteSubtitle } from '@shared/types'
+import {
+  BITRATE_OPTIONS,
+  COMMON_LANGUAGES,
+  languageLabel,
+  normalizeLanguageCode,
+  UNLIMITED_BITRATE
+} from '@shared/settings'
 import type { Action } from '../input/useInput'
 import { ErrorNote, Spinner } from '../components/ui'
+import { errorMessage } from '../lib/errors'
 import { formatTime } from '../lib/format'
 import { useMediaSession, type SessionOptions } from './useMediaSession'
 import {
@@ -29,10 +36,26 @@ export interface PlayerHandle {
 type BarId = 'exit' | 'play' | 'subtitles' | 'audio' | 'quality' | 'speed'
 type Panel = 'subtitles' | 'audio' | 'quality' | 'speed'
 
+interface SubtitleSearchState {
+  language: string
+  area: 'language' | 'results'
+  phase: 'searching' | 'results' | 'error' | 'downloading'
+  results: RemoteSubtitle[]
+  langFocus: number
+  resultFocus: number
+  error: string | null
+}
+
 interface PlayerProps {
   itemId: string
   startAtMs?: number
   autoplayNext: boolean
+  /** The account policy allows attaching subtitles from server providers. */
+  canDownloadSubtitles?: boolean
+  /** Known subtitle download providers; null when the app has not checked. */
+  subtitleProviders?: string[] | null
+  /** The first enabled language preference, or the first configured one. */
+  preferredSubtitleLanguage?: string | null
   onClose: () => void
   onPlayNext: (itemId: string) => void
   ref?: React.Ref<PlayerHandle>
@@ -51,6 +74,9 @@ export function Player({
   itemId,
   startAtMs,
   autoplayNext,
+  canDownloadSubtitles = false,
+  subtitleProviders = null,
+  preferredSubtitleLanguage = null,
   onClose,
   onPlayNext,
   ref
@@ -70,6 +96,10 @@ export function Player({
   const [optionFocus, setOptionFocus] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [subtitleSearch, setSubtitleSearch] = useState<SubtitleSearchState | null>(null)
+  const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null)
+  const subtitleRequest = useRef(0)
+  const noticeTimer = useRef<number | undefined>(undefined)
   const hideTimer = useRef<number | undefined>(undefined)
   const panelRef = useRef<Panel | null>(null)
   panelRef.current = panel
@@ -92,6 +122,212 @@ export function Player({
     }
   })
   nextRef.current = session.data?.next ?? null
+
+  /** Languages offered by the download panel, most likely ones first. */
+  const languageChoices = (): { code: string; label: string }[] => {
+    const codes: string[] = []
+    const add = (value: string | null | undefined): void => {
+      const code = normalizeLanguageCode(value)
+      if (code && !codes.includes(code)) codes.push(code)
+    }
+    add(preferredSubtitleLanguage)
+    add(session.data?.audioTracks.find((track) => track.selected)?.language)
+    for (const code of ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'nl', 'pl']) {
+      add(code)
+    }
+    return codes.map((code) => ({
+      code,
+      label: COMMON_LANGUAGES.find((language) => language.code === code)?.label ?? code.toUpperCase()
+    }))
+  }
+
+  const preferredLanguage = (): string =>
+    normalizeLanguageCode(preferredSubtitleLanguage) ??
+    normalizeLanguageCode(session.data?.audioTracks.find((track) => track.selected)?.language) ??
+    'en'
+
+  const showSubtitleNotice = (message: string): void => {
+    setSubtitleNotice(message)
+    window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setSubtitleNotice(null), 6000)
+  }
+
+  const searchSubtitles = async (language: string): Promise<void> => {
+    const request = ++subtitleRequest.current
+    setSubtitleSearch((current) =>
+      current
+        ? {
+            ...current,
+            language,
+            phase: 'searching',
+            results: [],
+            resultFocus: 0,
+            error: null
+          }
+        : current
+    )
+    try {
+      const results = await window.jellyfin.subtitles.search(itemId, language)
+      if (subtitleRequest.current !== request) return
+      setSubtitleSearch((current) =>
+        current
+          ? {
+              ...current,
+              phase: 'results',
+              results,
+              area: results.length ? 'results' : 'language',
+              resultFocus: 0,
+              error: null
+            }
+          : current
+      )
+    } catch (reason) {
+      if (subtitleRequest.current !== request) return
+      setSubtitleSearch((current) =>
+        current
+          ? {
+              ...current,
+              phase: 'error',
+              results: [],
+              area: 'language',
+              error: errorMessage(reason, 'Could not search for subtitles.')
+            }
+          : current
+      )
+    }
+  }
+
+  const openSubtitleSearch = (): void => {
+    const language = preferredLanguage()
+    const choices = languageChoices()
+    setPanel(null)
+    setSubtitleSearch({
+      language,
+      area: 'results',
+      phase: 'searching',
+      results: [],
+      langFocus: Math.max(0, choices.findIndex((choice) => choice.code === language)),
+      resultFocus: 0,
+      error: null
+    })
+    void searchSubtitles(language)
+  }
+
+  const closeSubtitleSearch = (): void => {
+    subtitleRequest.current += 1
+    setSubtitleSearch(null)
+    poke()
+  }
+
+  const downloadSubtitle = async (result: RemoteSubtitle): Promise<void> => {
+    const current = subtitleSearch
+    if (!current || current.phase === 'downloading') return
+    const request = subtitleRequest.current
+    setSubtitleSearch({ ...current, phase: 'downloading', error: null })
+    try {
+      const downloaded = await window.jellyfin.subtitles.download(
+        itemId,
+        result.id,
+        current.language,
+        session.data?.mediaSourceId ?? itemId
+      )
+      if (subtitleRequest.current !== request) return
+      session.addSubtitleTrack(downloaded.track, downloaded.captions)
+      setOptions((options) => ({
+        ...options,
+        subtitleStreamIndex: downloaded.track.index
+      }))
+      setSubtitleSearch(null)
+      showSubtitleNotice(
+        downloaded.track.isText
+          ? `Subtitles added: ${downloaded.track.label}`
+          : `Subtitles added: ${downloaded.track.label}. Reloading to burn them in.`
+      )
+    } catch (reason) {
+      if (subtitleRequest.current !== request) return
+      setSubtitleSearch((state) =>
+        state
+          ? {
+              ...state,
+              phase: 'results',
+              error: errorMessage(reason, 'Could not download this subtitle.')
+            }
+          : state
+      )
+    }
+  }
+
+  const moveSubtitleLanguage = (delta: number): void => {
+    setSubtitleSearch((current) => {
+      if (!current || current.area !== 'language') return current
+      const choices = languageChoices()
+      if (!choices.length) return current
+      return {
+        ...current,
+        langFocus: (current.langFocus + delta + choices.length) % choices.length
+      }
+    })
+  }
+
+  const moveSubtitleResult = (delta: number): void => {
+    setSubtitleSearch((current) => {
+      if (!current || current.area !== 'results' || !current.results.length) return current
+      return {
+        ...current,
+        resultFocus:
+          (current.resultFocus + delta + current.results.length) % current.results.length
+      }
+    })
+  }
+
+  const handleSubtitleSearch = (action: Action): boolean => {
+    const current = subtitleSearch
+    if (!current) return false
+    switch (action) {
+      case 'back':
+        closeSubtitleSearch()
+        return true
+      case 'left':
+      case 'right':
+        if (current.area === 'language') moveSubtitleLanguage(action === 'left' ? -1 : 1)
+        return true
+      case 'up':
+        if (current.area === 'results') {
+          if (current.resultFocus === 0) setSubtitleSearch({ ...current, area: 'language' })
+          else moveSubtitleResult(-1)
+        } else {
+          moveSubtitleLanguage(-1)
+        }
+        return true
+      case 'down':
+        if (current.area === 'language') {
+          if (current.results.length) {
+            setSubtitleSearch({ ...current, area: 'results', resultFocus: 0 })
+          } else {
+            moveSubtitleLanguage(1)
+          }
+        } else {
+          moveSubtitleResult(1)
+        }
+        return true
+      case 'accept': {
+        if (current.phase === 'downloading') return true
+        if (current.area === 'language') {
+          const choice = languageChoices()[current.langFocus]
+          if (choice) void searchSubtitles(choice.code)
+          return true
+        }
+        const result = current.results[current.resultFocus]
+        if (result) void downloadSubtitle(result)
+        return true
+      }
+      case 'menu':
+        closeSubtitleSearch()
+        return true
+      default:
+        return true
+    }
+  }
 
   const poke = useCallback((): void => {
     setShowControls(true)
@@ -126,12 +362,19 @@ export function Player({
       maxBitrate: null,
       forceTranscode: false
     })
+    subtitleRequest.current += 1
+    setSubtitleSearch(null)
+    setSubtitleNotice(null)
     window.clearInterval(holdTimer.current)
     holdTimer.current = undefined
     holdRef.current = null
     resumeAfterHold.current = false
     setSeekHint(null)
   }, [itemId])
+
+  useEffect(() => {
+    return () => window.clearTimeout(noticeTimer.current)
+  }, [])
 
   const barOrder: BarId[] = ['exit', 'play', 'subtitles', 'audio', 'quality', 'speed']
   const duration = session.duration
@@ -273,6 +516,8 @@ export function Player({
   const openPanel = (target: Panel): void => {
     endSeek()
     liveRef.current.scrub = false
+    subtitleRequest.current += 1
+    setSubtitleSearch(null)
     setPanel(target)
     setOptionFocus(0)
     setFocusBar(true)
@@ -335,7 +580,10 @@ export function Player({
         selected: activeSubtitle === track.index,
         run: () => chooseSubtitle(track.index)
       }))
-      return [off, ...tracks]
+      const search = canDownloadSubtitles
+        ? [{ key: 'search', label: 'Search online…', selected: false, run: openSubtitleSearch }]
+        : []
+      return [off, ...tracks, ...search]
     }
     if (target === 'audio') {
       return (session.data?.audioTracks ?? []).map((track) => ({
@@ -393,6 +641,7 @@ export function Player({
   }
 
   const handle = (action: Action): boolean => {
+    if (subtitleSearch) return handleSubtitleSearch(action)
     if (action === 'back') {
       endSeek()
       if (panel) closePanel()
@@ -534,6 +783,14 @@ export function Player({
       : session.data?.playMethod === 'DirectStream'
         ? 'Direct stream'
         : 'Direct play'
+  const searchLanguage = subtitleSearch
+    ? (COMMON_LANGUAGES.find((language) => language.code === subtitleSearch.language)?.label ??
+      subtitleSearch.language.toUpperCase())
+    : ''
+  const noProvider =
+    subtitleSearch?.phase === 'results' &&
+    subtitleSearch.results.length === 0 &&
+    subtitleProviders?.length === 0
 
   return (
     <div className="player" onPointerMove={poke}>
@@ -574,6 +831,13 @@ export function Player({
               {panel === 'quality' ? (
                 <p className="player__panel-note">
                   Current stream: {streamLabel}. Auto uses the maximum bitrate from Settings.
+                </p>
+              ) : null}
+              {panel === 'subtitles' && !session.data?.subtitleTracks.length ? (
+                <p className="player__panel-note">
+                  {canDownloadSubtitles
+                    ? 'No subtitle tracks on this item. Search online to download one.'
+                    : 'This account cannot download subtitles.'}
                 </p>
               ) : null}
               {optionsList.map((option, index) => (
@@ -727,6 +991,125 @@ export function Player({
           </div>
         </div>
       </div>
+
+      {subtitleNotice ? (
+        <p className="player__notice" role="status">
+          {subtitleNotice}
+        </p>
+      ) : null}
+
+      {subtitleSearch ? (
+        <div
+          className="player__search"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="subtitle-search-title"
+        >
+          <div className="player__search-panel">
+            <header className="player__search-head">
+              <h2 className="player__search-title" id="subtitle-search-title">
+                Download subtitles
+              </h2>
+              <p className="player__search-sub">{session.data?.title ?? ''}</p>
+            </header>
+            <div className="player__search-langs" role="group" aria-label="Subtitle language">
+              {languageChoices().map((choice, index) => {
+                const focused =
+                  subtitleSearch.area === 'language' && subtitleSearch.langFocus === index
+                return (
+                  <button
+                    key={choice.code}
+                    type="button"
+                    className={`player__search-chip${focused ? ' is-focused' : ''}${
+                      subtitleSearch.language === choice.code ? ' is-active' : ''
+                    }`}
+                    tabIndex={-1}
+                    aria-pressed={subtitleSearch.language === choice.code}
+                    onClick={() => {
+                      setSubtitleSearch((current) =>
+                        current ? { ...current, area: 'language', langFocus: index } : current
+                      )
+                      void searchSubtitles(choice.code)
+                    }}
+                    onMouseEnter={() =>
+                      setSubtitleSearch((current) =>
+                        current ? { ...current, area: 'language', langFocus: index } : current
+                      )
+                    }
+                  >
+                    {choice.label}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="player__search-results" role="listbox" aria-label="Subtitle results">
+              {subtitleSearch.phase === 'searching' ? (
+                <p className="player__search-state">
+                  <Spinner label={`Searching ${searchLanguage} subtitles…`} />
+                </p>
+              ) : null}
+              {subtitleSearch.error ? (
+                <p className="player__search-error">{subtitleSearch.error}</p>
+              ) : null}
+              {subtitleSearch.phase === 'results' &&
+              !subtitleSearch.results.length &&
+              !subtitleSearch.error ? (
+                <p className="player__search-state">
+                  {noProvider
+                    ? 'This server has no subtitle download provider installed. A Jellyfin administrator can install Open Subtitles.'
+                    : `No ${searchLanguage} subtitles found. Try another language, or check that a subtitle provider is installed on the server.`}
+                </p>
+              ) : null}
+              {subtitleSearch.results.map((result, index) => {
+                const focused =
+                  subtitleSearch.area === 'results' && subtitleSearch.resultFocus === index
+                return (
+                  <button
+                    key={result.id}
+                    type="button"
+                    role="option"
+                    aria-selected={focused}
+                    className={`player__search-result${focused ? ' is-focused' : ''}`}
+                    tabIndex={-1}
+                    disabled={subtitleSearch.phase === 'downloading'}
+                    onClick={() => {
+                      setSubtitleSearch((current) =>
+                        current ? { ...current, area: 'results', resultFocus: index } : current
+                      )
+                      void downloadSubtitle(result)
+                    }}
+                    onMouseEnter={() =>
+                      setSubtitleSearch((current) =>
+                        current ? { ...current, area: 'results', resultFocus: index } : current
+                      )
+                    }
+                  >
+                    <span className="player__search-name">{result.name}</span>
+                    <span className="player__search-meta">
+                      {[
+                        result.provider,
+                        result.language ? languageLabel(result.language) : null,
+                        result.format ? result.format.toUpperCase() : null,
+                        result.downloadCount != null
+                          ? `${result.downloadCount.toLocaleString()} downloads`
+                          : null,
+                        result.isHashMatch ? 'Exact match' : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <footer className="player__search-foot">
+              {subtitleSearch.phase === 'downloading'
+                ? 'Downloading and adding the subtitle…'
+                : 'Choose a language, then a result. Back closes.'}
+            </footer>
+          </div>
+        </div>
+      ) : null}
 
       {offer ? (
         <div className="player__upnext">

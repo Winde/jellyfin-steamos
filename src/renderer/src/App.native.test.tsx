@@ -89,6 +89,22 @@ function mountApp(): void {
       search: async () => [],
       apply: async () => undefined
     },
+    subtitles: {
+      capability: async () => ({ canManage: true, providers: ['Open Subtitles'] }),
+      search: async () => [],
+      download: async () => ({
+        track: {
+          index: 9,
+          label: 'English',
+          language: 'en',
+          codec: 'subrip',
+          isText: true,
+          deliveryUrl: null,
+          selected: false
+        },
+        captions: ''
+      })
+    },
     watching: {
       stop: async () => true,
       resume: async () => true,

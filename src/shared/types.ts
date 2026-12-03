@@ -215,6 +215,8 @@ export interface UserInfo {
   serverName: string
   /** The account may use server-wide administration surfaces. */
   isAdministrator?: boolean
+  /** The account's policy allows attaching subtitles from the server's providers. */
+  canManageSubtitles?: boolean
   /** Profile image tag from the server; absent when the account has no picture. */
   imageTag?: string | null
 }
@@ -266,6 +268,44 @@ export interface SubtitleTrack {
   isText: boolean
   deliveryUrl: string | null
   selected: boolean
+  /** WebVTT text for a just-downloaded track, so it can show without a second request. */
+  captions?: string
+}
+
+/** One subtitle the server's providers can download for an item. */
+export interface RemoteSubtitle {
+  /** Provider-specific id, sent back to download it. */
+  id: string
+  name: string
+  provider: string | null
+  /** Short language code (`en`, `es`), when the provider reports one. */
+  language: string | null
+  format: string | null
+  author: string | null
+  comment: string | null
+  downloadCount: number | null
+  rating: number | null
+  /** The provider matched the file hash, not just the title. */
+  isHashMatch: boolean
+  forced: boolean
+  hearingImpaired: boolean
+}
+
+/** A downloaded subtitle already read as WebVTT. */
+export interface DownloadedSubtitle {
+  track: SubtitleTrack
+  captions: string
+}
+
+/** Whether this account and server can download subtitles at all. */
+export interface SubtitleCapability {
+  /** The account policy allows attaching subtitles. */
+  canManage: boolean
+  /**
+   * Active server plugins that can download subtitles, when the account may
+   * list plugins. Null means unknown: a non-administrator cannot check.
+   */
+  providers: string[] | null
 }
 
 export interface NextEpisode {
@@ -512,6 +552,28 @@ export interface JellyfinApi {
     search(kind: IdentifyKind, query: string): Promise<RemoteMatch[]>
     /** Apply one result, replacing the item's match, metadata and images (administrator only). */
     apply(itemId: string, match: RemoteMatch): Promise<void>
+  }
+  subtitles: {
+    /**
+     * Whether this account may download subtitles and, for an administrator,
+     * which active server plugins can provide them.
+     */
+    capability(): Promise<SubtitleCapability>
+    /**
+     * Search the subtitle providers installed on the server. An empty list is
+     * normal: no provider matched, or the server has no provider installed.
+     */
+    search(itemId: string, language: string): Promise<RemoteSubtitle[]>
+    /**
+     * Download one result onto the server and return its new text track. The
+     * server attaches the file to the item; playback does not need restarting.
+     */
+    download(
+      itemId: string,
+      subtitleId: string,
+      language: string,
+      mediaSourceId: string
+    ): Promise<DownloadedSubtitle>
   }
   library: {
     /** Ask Jellyfin to scan all libraries (administrator only). */

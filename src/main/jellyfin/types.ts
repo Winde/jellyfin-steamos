@@ -103,7 +103,10 @@ export interface AuthenticationResult {
     Name?: string
     ServerId?: string
     ServerName?: string
-    Policy?: Record<string, unknown>
+    Policy?: {
+      IsAdministrator?: boolean
+      EnableSubtitleManagement?: boolean
+    }
     PrimaryImageTag?: string
   }
   AccessToken?: string
@@ -156,6 +159,8 @@ export interface SessionUser {
   PrimaryImageTag?: string | null
   Policy?: {
     IsAdministrator?: boolean
+    /** Jellyfin 10.9+: this account may attach subtitles from providers. */
+    EnableSubtitleManagement?: boolean
     EnableAllFolders?: boolean
     EnabledFolders?: string[]
     MaxParentalRating?: number | null
@@ -168,6 +173,34 @@ export interface MediaSegment {
   Type?: 'Intro' | 'Outro' | 'Commercial' | 'Preview' | 'Recap' | 'Unknown'
   StartTicks?: number
   EndTicks?: number
+}
+
+/** The subset of `/Plugins` this client reads. */
+export interface PluginInfo {
+  Id?: string
+  Name?: string
+  Description?: string
+  Status?: string
+  Version?: string
+}
+
+/** One result from `/Items/{id}/RemoteSearch/Subtitles/{language}`. */
+export interface RemoteSubtitleInfo {
+  Id?: string
+  Name?: string
+  ProviderName?: string
+  ThreeLetterISOLanguageName?: string
+  Format?: string
+  Author?: string
+  Comment?: string
+  DateCreated?: string
+  CommunityRating?: number
+  DownloadCount?: number
+  IsHashMatch?: boolean
+  AiTranslated?: boolean
+  MachineTranslated?: boolean
+  Forced?: boolean
+  HearingImpaired?: boolean
 }
 
 /** One result from `/Items/RemoteSearch/{Movie|Series}`. */

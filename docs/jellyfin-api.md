@@ -544,6 +544,38 @@ GET /MediaSegments/{itemId}?includeSegmentTypes=Intro,Outro
 Skip Intro/Outro in v2. Not every library has segments; treat an empty list as
 normal.
 
+### 5.7 Downloading subtitles
+
+```
+GET  /Items/{itemId}/RemoteSearch/Subtitles/{language}
+POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}
+```
+
+`language` is an ISO 639-2/B code (`eng`, `spa`). The GET returns
+`RemoteSubtitleInfo[]`: `Id`, `Name`, `ProviderName`,
+`ThreeLetterISOLanguageName`, `Format`, `DownloadCount`, `CommunityRating`,
+`IsHashMatch`, `Forced`, `HearingImpaired`. POST saves the chosen subtitle next
+to the media file and refreshes the item; it answers 204.
+
+- A subtitle download provider plugin must be installed and configured on the
+  server (Open Subtitles is the official one). Jellyfin has no generic
+  "list subtitle providers" endpoint; the installed `/Plugins` list is the
+  closest check, and only an administrator can read it. The first search is the
+  reliable test.
+- The account needs `EnableSubtitleManagement` (Jellyfin 10.9+). A non-admin
+  gets 403 when the policy is off.
+- An empty GET result is normal: no provider matched, or none is installed.
+- After POST, re-read the item until a new `Subtitle` stream appears in the
+  playing media source. That stream's
+  `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.vtt?api_key=...`
+  can be attached to the running text track without renegotiating playback.
+  In native mpv, strip the token from that URL and pass it to `sub-add`; the
+  Authorization header set before `loadfile` covers the request. Image formats
+  still need a new PlaybackInfo request with `SubtitleStreamIndex` so the
+  server burns them in.
+- Downloading writes a subtitle file into the media folder. Treat it as an
+  administrative action, not a read-only search.
+
 ## 6. User data writes
 
 **Favourite**

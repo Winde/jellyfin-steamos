@@ -58,23 +58,64 @@ const command: MpvCommand = {
   gamepad: true
 }
 
+const remoteSubtitle = {
+  id: 'subtitle-1',
+  name: 'Demo subtitle',
+  provider: 'Open Subtitles',
+  language: 'en',
+  format: 'srt',
+  author: null,
+  comment: null,
+  downloadCount: 10,
+  rating: null,
+  isHashMatch: true,
+  forced: false,
+  hearingImpaired: false
+}
+
 function fakeClient(data: PlaybackData | null): {
   client: NativePlayerClient
   playbackInfo: ReturnType<typeof vi.fn>
   stopPlayback: ReturnType<typeof vi.fn>
+  subtitleCapability: ReturnType<typeof vi.fn>
+  searchRemoteSubtitles: ReturnType<typeof vi.fn>
+  downloadRemoteSubtitle: ReturnType<typeof vi.fn>
 } {
   const playbackInfo = vi.fn(async () => data)
   const stopPlayback = vi.fn(async () => {})
+  const subtitleCapability = vi.fn(async () => ({
+    canManage: true,
+    providers: ['Open Subtitles']
+  }))
+  const searchRemoteSubtitles = vi.fn(async () => [remoteSubtitle])
+  const downloadRemoteSubtitle = vi.fn(async () => ({
+    track: {
+      index: 9,
+      label: 'English',
+      language: 'en',
+      codec: 'subrip',
+      isText: true,
+      deliveryUrl: 'http://media.local/subtitle.vtt',
+      selected: false
+    },
+    captions: ''
+  }))
   return {
     playbackInfo,
     stopPlayback,
+    subtitleCapability,
+    searchRemoteSubtitles,
+    downloadRemoteSubtitle,
     client: {
       playbackInfo,
       nativeAuthHeader: () => 'MediaBrowser Token="secret"',
       nativeStreamUrl,
       startPlayback: vi.fn(async () => {}),
       reportProgress: vi.fn(async () => {}),
-      stopPlayback
+      stopPlayback,
+      subtitleCapability,
+      searchRemoteSubtitles,
+      downloadRemoteSubtitle
     }
   }
 }
@@ -359,6 +400,137 @@ describe('native player state', () => {
     internals.finish(true, 'mpv exited.')
     expect(send).not.toHaveBeenCalled()
     expect(internals.phase).toBe('idle')
+  })
+})
+
+describe('native subtitle channel', () => {
+  it('publishes the cached capability to the OSD', async () => {
+    const { client, subtitleCapability } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      ipc: typeof ipc | null
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.ipc = ipc
+
+    await internals.publishSubtitleCapability()
+
+    expect(subtitleCapability).toHaveBeenCalledTimes(1)
+    const capabilityCommand = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+    )
+    expect(capabilityCommand).toBeDefined()
+    expect(JSON.parse(String(capabilityCommand?.[2]))).toMatchObject({
+      canDownload: true,
+      providers: ['Open Subtitles']
+    })
+  })
+
+  it('answers an OSD search request with results', async () => {
+    const { client, searchRemoteSubtitles } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      phase: string
+      data: PlaybackData | null
+      ipc: typeof ipc | null
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.ipc = ipc
+
+    internals.handleEvent({
+      event: 'property-change',
+      name: 'user-data/jellyfin/request',
+      data: JSON.stringify({ id: 7, kind: 'search', language: 'en' })
+    })
+
+    await vi.waitFor(() => expect(searchRemoteSubtitles).toHaveBeenCalledWith('item-1', 'en'))
+    await vi.waitFor(() =>
+      expect(
+        commands.some(
+          (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+        )
+      ).toBe(true)
+    )
+    const response = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+    )
+    const payload = JSON.parse(String(response?.[2]))
+    expect(payload).toMatchObject({ id: 7, kind: 'results', language: 'en' })
+    expect(payload.results).toHaveLength(1)
+    expect(payload.languages.length).toBeGreaterThan(0)
+  })
+
+  it('adds a downloaded subtitle and selects it', async () => {
+    const { client, downloadRemoteSubtitle } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        if (args[0] === 'get_property' && args[1] === 'track-list') {
+          return [{ id: 3, type: 'sub' }]
+        }
+        if (args[0] === 'sub-add') return 3
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      phase: string
+      data: PlaybackData | null
+      ipc: typeof ipc | null
+      subtitleTrackIds: Map<number, number>
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.ipc = ipc
+
+    internals.handleEvent({
+      event: 'property-change',
+      name: 'user-data/jellyfin/request',
+      data: JSON.stringify({
+        id: 8,
+        kind: 'download',
+        subtitleId: 'subtitle-1',
+        language: 'en'
+      })
+    })
+
+    await vi.waitFor(() =>
+      expect(downloadRemoteSubtitle).toHaveBeenCalledWith('item-1', 'subtitle-1', 'en', 'src')
+    )
+    await vi.waitFor(() =>
+      expect(
+        commands.some(
+          (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+        )
+      ).toBe(true)
+    )
+    expect(commands.some((args) => args[0] === 'sub-add')).toBe(true)
+    expect(
+      commands.some((args) => args[0] === 'set_property' && args[1] === 'sid' && args[2] === 3)
+    ).toBe(true)
+    expect(internals.subtitleTrackIds.get(9)).toBe(3)
+    const response = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+    )
+    expect(JSON.parse(String(response?.[2]))).toMatchObject({ id: 8, kind: 'downloaded' })
   })
 })
 

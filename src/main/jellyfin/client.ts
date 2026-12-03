@@ -9,6 +9,7 @@ import type {
   DeleteItemResult,
   DetailKind,
   DiscoveredServer,
+  DownloadedSubtitle,
   HomeData,
   HomeRowShape,
   IdentifyKind,
@@ -22,6 +23,7 @@ import type {
   PublicUser,
   QuickConnectStart,
   RemoteMatch,
+  RemoteSubtitle,
   Row,
   SeasonBlock,
   SearchData,
@@ -31,6 +33,7 @@ import type {
   StoppedItem,
   StoppedKind,
   StopReport,
+  SubtitleCapability,
   SubtitleTrack
 } from '@shared/types'
 import { HomeStore, PageStore } from '../cache'
@@ -43,15 +46,17 @@ import {
   DEFAULT_HOME_ROW_SHAPES,
   HOME_ROW_LABELS,
   activeWatchingSort,
+  jellyfinLanguageCode,
   normalizeHiddenRows,
   normalizeHideWatchedRows,
   normalizeHomeOrder,
   normalizeHomeRowShapes,
+  normalizeLanguageCode,
   UNLIMITED_BITRATE
 } from '@shared/settings'
 import { authHeader } from './auth'
 import { filterHomeRows } from './home-rows'
-import { pickAudioTrack, pickSubtitleTrack } from './language'
+import { languageMatches, pickAudioTrack, pickSubtitleTrack } from './language'
 import { playMethodFor } from './playback'
 import {
   buildWatchingCards,
@@ -76,12 +81,15 @@ import { backdropUrl, episodeLabel, kindOf, minutesOf, primaryUrl, thumbUrl, toC
 import type {
   AuthenticationResult,
   BaseItem,
+  MediaStream,
   PlaybackInfoResponse,
+  PluginInfo,
   PublicSystemInfo,
   PublicUserDto,
   QueryResult,
   QuickConnectResult,
   RemoteSearchResult,
+  RemoteSubtitleInfo,
   SessionUser
 } from './types'
 
@@ -129,6 +137,7 @@ function query(params: Record<string, string | number | boolean | null | undefin
 export class JellyfinClient {
   private static readonly VIRTUAL_CACHE_MS = 5 * 60_000
   private static readonly PLAYED_CACHE_MS = 5 * 60_000
+  private static readonly CAPABILITY_CACHE_MS = 10 * 60_000
   private static readonly PLAYED_HISTORY_LIMIT = 5_000
   private readonly fetchImpl: FetchImpl
   private readonly progress: ProgressQueue
@@ -136,6 +145,8 @@ export class JellyfinClient {
   private virtualCache: { scope: string; at: number; items: BaseItem[] } | null = null
   private virtualLoad: Promise<BaseItem[]> | null = null
   private playedCache: { scope: string; at: number; items: BaseItem[] } | null = null
+  private subtitleCapabilityCache: { scope: string; at: number; value: SubtitleCapability } | null =
+    null
   private calendarRowProvider: (() => Promise<Row | null>) | null = null
 
   constructor(private readonly options: JellyfinClientOptions) {
@@ -178,6 +189,8 @@ export class JellyfinClient {
       userId: me.Id,
       userName: me.Name,
       isAdministrator: me.Policy?.IsAdministrator === true,
+      canManageSubtitles:
+        me.Policy?.EnableSubtitleManagement ?? me.Policy?.IsAdministrator ?? false,
       imageTag: me.PrimaryImageTag ?? null
     }
     this.options.session.save(next)
@@ -204,6 +217,10 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? username.trim(),
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      canManageSubtitles:
+        result.User.Policy?.EnableSubtitleManagement ??
+        result.User.Policy?.IsAdministrator ??
+        false,
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId
@@ -270,6 +287,10 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? target.Name,
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      canManageSubtitles:
+        result.User.Policy?.EnableSubtitleManagement ??
+        result.User.Policy?.IsAdministrator ??
+        false,
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
@@ -371,6 +392,10 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? 'Jellyfin user',
       isAdministrator: result.User.Policy?.IsAdministrator === true,
+      canManageSubtitles:
+        result.User.Policy?.EnableSubtitleManagement ??
+        result.User.Policy?.IsAdministrator ??
+        false,
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
@@ -393,6 +418,7 @@ export class JellyfinClient {
     this.options.homeStore.clear()
     this.options.pageStore.clear()
     this.quickConnect = null
+    this.subtitleCapabilityCache = null
     this.clearContentCache()
     this.options.onDataChanged?.()
   }
@@ -430,6 +456,7 @@ export class JellyfinClient {
   private adoptSession(session: StoredSession): void {
     this.options.homeStore.clear()
     this.options.pageStore.clear()
+    this.subtitleCapabilityCache = null
     this.options.session.save(session)
     this.ensureQueue()
     this.clearContentCache()
@@ -908,6 +935,206 @@ export class JellyfinClient {
     this.options.pageStore.clear()
     this.clearContentCache()
     this.options.onDataChanged?.()
+  }
+
+  /**
+   * Jellyfin has no endpoint that lists subtitle providers, so an
+   * administrator's installed-plugin list is the closest check. A non-admin
+   * still gets the account answer, and the first search reveals the rest.
+   */
+  async subtitleCapability(): Promise<SubtitleCapability> {
+    const session = this.requireSession()
+    // Include the policy bits: a refreshed /Users/Me can change either one
+    // without changing the account, and the cached answer would then be stale.
+    const scope = `${session.serverId}:${session.userId}:${
+      session.canManageSubtitles ? 1 : 0
+    }:${session.isAdministrator ? 1 : 0}`
+    if (
+      this.subtitleCapabilityCache?.scope === scope &&
+      Date.now() - this.subtitleCapabilityCache.at < JellyfinClient.CAPABILITY_CACHE_MS
+    ) {
+      return this.subtitleCapabilityCache.value
+    }
+    const value = await this.resolveSubtitleCapability(session)
+    this.subtitleCapabilityCache = { scope, at: Date.now(), value }
+    return value
+  }
+
+  private async resolveSubtitleCapability(session: StoredSession): Promise<SubtitleCapability> {
+    const canManage = session.canManageSubtitles ?? session.isAdministrator === true
+    if (!canManage) return { canManage: false, providers: null }
+    if (!session.isAdministrator) return { canManage: true, providers: null }
+    try {
+      const plugins = await this.request<PluginInfo[]>(session.serverUrl, '/Plugins', {
+        token: session.token
+      })
+      const providers = (plugins ?? [])
+        .filter((plugin) => plugin.Status === 'Active')
+        .filter((plugin) => {
+          const text = `${plugin.Name ?? ''} ${plugin.Description ?? ''}`.toLowerCase()
+          return text.includes('subtitle') && !text.includes('extract')
+        })
+        .map((plugin) => plugin.Name ?? 'Subtitle provider')
+      return { canManage: true, providers }
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        return { canManage: true, providers: null }
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Search the subtitle providers installed on the server. The endpoint takes
+   * an ISO 639-2 code, while the app stores short codes. A server with no
+   * subtitle provider answers with an empty list, which is not an error.
+   */
+  async searchRemoteSubtitles(itemId: string, language: string): Promise<RemoteSubtitle[]> {
+    const session = this.requireSession()
+    const code = jellyfinLanguageCode(language)
+    try {
+      const results = await this.request<RemoteSubtitleInfo[]>(
+        session.serverUrl,
+        `/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${encodeURIComponent(code)}`,
+        { token: session.token }
+      )
+      return (results ?? []).flatMap((result) =>
+        result.Id
+          ? [
+              {
+                id: result.Id,
+                name: result.Name?.trim() || 'Untitled subtitle',
+                provider: result.ProviderName ?? null,
+                language:
+                  normalizeLanguageCode(result.ThreeLetterISOLanguageName) ??
+                  result.ThreeLetterISOLanguageName ??
+                  null,
+                format: result.Format ?? null,
+                author: result.Author ?? null,
+                comment: result.Comment ?? null,
+                downloadCount: result.DownloadCount ?? null,
+                rating: result.CommunityRating ?? null,
+                isHashMatch: result.IsHashMatch === true,
+                forced: result.Forced === true,
+                hearingImpaired: result.HearingImpaired === true
+              }
+            ]
+          : []
+      )
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        throw new Error(
+          'This account cannot download subtitles. A Jellyfin administrator can allow it in the user profile.'
+        )
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Download one provider result and wait for the server to attach it. The new
+   * stream is returned as a text track with its WebVTT already read, so the
+   * player can show it on the running stream instead of renegotiating playback.
+   */
+  async downloadRemoteSubtitle(
+    itemId: string,
+    subtitleId: string,
+    language: string,
+    mediaSourceId: string
+  ): Promise<DownloadedSubtitle> {
+    const session = this.requireSession()
+    const itemBefore = await this.getItem(itemId)
+    const before = new Set(
+      subtitleStreamsFor(itemBefore, mediaSourceId).map((stream) => subtitleStreamKey(stream))
+    )
+
+    try {
+      await this.request<void>(
+        session.serverUrl,
+        `/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${encodeURIComponent(subtitleId)}`,
+        { method: 'POST', token: session.token }
+      )
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        throw new Error(
+          'This account cannot download subtitles. A Jellyfin administrator can allow it in the user profile.'
+        )
+      }
+      throw error
+    }
+
+    // The provider download is synchronous, but the item's stream list can take
+    // a moment to reflect the saved file. Poll briefly instead of guessing.
+    const deadline = Date.now() + 8_000
+    const fallbackAt = Date.now() + 3_000
+    let stream: MediaStream | undefined
+    while (!stream && Date.now() < deadline) {
+      const streams = subtitleStreamsFor(await this.getItem(itemId), mediaSourceId)
+      const added = streams.filter(
+        (candidate) => candidate.Index != null && !before.has(subtitleStreamKey(candidate))
+      )
+      stream =
+        added.find((candidate) => languageMatches(candidate.Language, language)) ?? added[0]
+      if (!stream && Date.now() >= fallbackAt) {
+        // Downloading another subtitle in a language the item already has can
+        // reuse its stream index instead of adding one. Prefer the external
+        // text file the provider just wrote over an embedded track.
+        stream =
+          streams.find(
+            (candidate) =>
+              candidate.IsExternal &&
+              candidate.Index != null &&
+              languageMatches(candidate.Language, language)
+          ) ??
+          streams.find(
+            (candidate) => candidate.Index != null && languageMatches(candidate.Language, language)
+          )
+      }
+      if (!stream) await delay(150)
+    }
+    if (!stream || stream.Index == null) {
+      throw new Error(
+        'Jellyfin saved the subtitle but has not attached it to this item yet. Try again in a moment.'
+      )
+    }
+
+    const index = stream.Index
+    const deliveryUrl = this.subtitleDelivery(
+      session,
+      itemId,
+      mediaSourceId,
+      index,
+      stream.DeliveryUrl
+    )
+    const captions = await this.readSubtitleText(deliveryUrl)
+    return {
+      track: {
+        index,
+        label: stream.DisplayTitle ?? stream.Language ?? `Subtitle ${index}`,
+        language: normalizeLanguageCode(stream.Language) ?? stream.Language ?? null,
+        codec: stream.Codec ?? null,
+        isText: isTextSubtitle(stream.Codec, stream.IsTextSubtitleStream),
+        deliveryUrl,
+        selected: false,
+        ...(captions ? { captions } : {})
+      },
+      captions
+    }
+  }
+
+  /** A just-saved subtitle can 404 for a moment while the server indexes it. */
+  private async readSubtitleText(url: string): Promise<string> {
+    const deadline = Date.now() + 4_000
+    while (Date.now() < deadline) {
+      try {
+        const text = await this.captions(url)
+        if (text.trim()) return text
+      } catch {
+        // Try again until the deadline.
+      }
+      await delay(150)
+    }
+    return ''
   }
 
   async browse(): Promise<BrowseData> {
@@ -1950,6 +2177,29 @@ function peopleCards(serverUrl: string, item: BaseItem): Card[] {
       person.Role
     )
   )
+}
+
+/**
+ * The subtitle streams of the media source that is actually playing. The item
+ * carries a flat list for single-version files; newer servers can expose one
+ * list per source, and a download attaches to the source it came from.
+ */
+function subtitleStreamsFor(item: BaseItem | null, mediaSourceId: string): MediaStream[] {
+  if (!item) return []
+  const sources = item.MediaSources ?? []
+  const source =
+    sources.find((candidate) => candidate.Id === mediaSourceId) ?? sources[0] ?? null
+  return (source?.MediaStreams ?? item.MediaStreams ?? []).filter(
+    (stream) => stream.Type === 'Subtitle' && stream.Index != null
+  )
+}
+
+function subtitleStreamKey(stream: MediaStream): string {
+  return `${stream.Index ?? ''}:${stream.Codec ?? ''}:${stream.Language ?? ''}`
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function rowsFor(detail: ItemDetail): ItemDetail['rows'] {

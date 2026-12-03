@@ -13,6 +13,8 @@ export interface StoredSession {
   userName: string
   /** Last known server policy; refreshed from /Users/Me on launch. */
   isAdministrator?: boolean
+  /** The account may attach subtitles from the server's providers. */
+  canManageSubtitles?: boolean
   /** Profile image tag from the server, refreshed with the user. */
   imageTag?: string | null
   token: string
@@ -155,6 +157,7 @@ export function userInfo(session: StoredSession): UserInfo {
     name: session.userName,
     serverName: session.serverName,
     isAdministrator: session.isAdministrator === true,
+    canManageSubtitles: session.canManageSubtitles ?? session.isAdministrator === true,
     imageTag: session.imageTag ?? null
   }
 }

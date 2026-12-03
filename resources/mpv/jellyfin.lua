@@ -5,6 +5,8 @@
 -- mouse click. The canvas is the window size (not a stretched 1920x1080), so
 -- icons and type keep their shape on wide or tall screens.
 
+local utils = require 'mp.utils'
+
 local HIDE_DELAY = 4
 local LOAD_TIMEOUT = 20
 local VOLUME_FLASH = 1.7
@@ -61,7 +63,10 @@ local controls_visible = false
 local focus_bar = false
 local focus_index = 2
 local speed = 1
-local menu = nil -- { kind = "subs"|"audio"|"speed", entries = {...}, index = n }
+local menu = nil -- { kind = "subs"|"audio"|"speed"|"online", entries = {...}, index = n }
+local can_download = false
+local notice = nil -- { text = "...", expires = seconds }
+local online_id = 0
 local scrub = nil -- { at = seconds } while the timeline marker is being moved
 local seek_hold = nil -- { dir, started, holding, since, anchor, base, target, resume }
 local seek_flash = nil -- { dir, delta, target, expires }
@@ -583,6 +588,16 @@ local function draw_base(out)
             4 * L.s, 2 * L.s, C.accent, 0)
     end
 
+    if notice and now() < notice.expires then
+        local nw = 640 * L.s
+        local nh = 42 * L.s
+        local nx = (L.w - nw) / 2
+        local ny = L.ctrl_y - 78 * L.s
+        roundrect(out, nx, ny, nw, nh, nh / 2, C.black, a(0.66))
+        text(out, esc(trunc(notice.text, 76)), L.w / 2, ny + nh / 2 + 0.5,
+            5, 14 * L.s, C.white, true)
+    end
+
     draw_progress(out)
     draw_seek_chip(out)
     draw_controls(out)
@@ -598,6 +613,9 @@ local function build_entries(kind)
             if tr.type == "sub" then
                 entries[#entries + 1] = { label = track_desc(tr), value = tr.id }
             end
+        end
+        if can_download then
+            entries[#entries + 1] = { label = "Search online…", value = "__search__" }
         end
     elseif kind == "audio" then
         for _, tr in ipairs(tracks) do
@@ -626,6 +644,108 @@ local function entry_is_current(kind, entry)
     end
     local cur = kind == "subs" and (sid or "no") or (aid or "no")
     return tostring(cur) == tostring(entry.value)
+end
+
+-- Online subtitle download ---------------------------------------------------
+-- The Electron main process owns the Jellyfin calls. These two user-data paths
+-- are the channel: the OSD writes a request, main writes a response.
+
+local function online_entries()
+    local entries = {}
+    if not menu then return entries end
+    local label = menu.language
+        and ("Language: " .. string.upper(menu.language))
+        or "Language: auto"
+    for _, language in ipairs(menu.languages or {}) do
+        if language.code == menu.language then
+            label = "Language: " .. (language.label or language.code)
+            break
+        end
+    end
+    entries[1] = {
+        label = label .. "  (change)",
+        value = "__language__",
+        disabled = menu.phase == "downloading"
+    }
+    if menu.phase == "loading" then
+        entries[#entries + 1] = { label = "Searching…", disabled = true }
+    elseif menu.phase == "downloading" then
+        entries[#entries + 1] = { label = "Downloading…", disabled = true }
+    elseif menu.phase == "error" then
+        entries[#entries + 1] = { label = menu.error or "Subtitle search failed", disabled = true }
+    elseif #(menu.results or {}) == 0 then
+        entries[#entries + 1] = { label = "No subtitles found", disabled = true }
+    else
+        for _, result in ipairs(menu.results) do
+            local meta = result.meta and (" · " .. result.meta) or ""
+            entries[#entries + 1] = {
+                label = trunc(result.name .. meta, 80),
+                value = "sub:" .. tostring(result.id),
+                subtitleId = result.id,
+                language = result.language or menu.language
+            }
+        end
+    end
+    return entries
+end
+
+local function send_online_request(kind, extra)
+    if not menu or menu.kind ~= "online" then return end
+    online_id = online_id + 1
+    menu.request_id = online_id
+    local request = { id = online_id, kind = kind }
+    if extra then
+        for key, value in pairs(extra) do request[key] = value end
+    end
+    pcall(mp.set_property, "user-data/jellyfin/request", utils.format_json(request))
+end
+
+local function online_language_index()
+    local languages = menu and menu.languages or {}
+    for i, language in ipairs(languages) do
+        if language.code == menu.language then return i end
+    end
+    return 1
+end
+
+local function cycle_online_language()
+    if not menu or menu.kind ~= "online" then return end
+    local languages = menu.languages or {}
+    if #languages == 0 then return end
+    local index = (online_language_index() % #languages) + 1
+    menu.language = languages[index].code
+    menu.phase = "loading"
+    menu.entries = online_entries()
+    menu.index = 1
+    render()
+    send_online_request("search", { language = menu.language })
+end
+
+local function open_online_menu()
+    menu = {
+        kind = "online",
+        entries = {},
+        index = 1,
+        phase = "loading",
+        language = nil,
+        languages = {},
+        results = {}
+    }
+    menu.entries = online_entries()
+    controls_visible = true
+    set_sub_pos(SUB_POS_VISIBLE)
+    cancel_hide()
+    render()
+    send_online_request("search", nil)
+end
+
+local function show_notice(text)
+    notice = { text = text, expires = now() + 3 }
+    render()
+    mp.add_timeout(3, function()
+        notice = nil
+        render()
+    end)
 end
 
 local function menu_layout()
@@ -1025,6 +1145,25 @@ local function menu_select()
     if not menu then return end
     local e = menu.entries[menu.index]
     if not e or e.disabled or e.value == nil then return end
+    if e.value == "__search__" then
+        open_online_menu()
+        return
+    end
+    if menu.kind == "online" then
+        if e.value == "__language__" then
+            cycle_online_language()
+        elseif e.subtitleId then
+            menu.phase = "downloading"
+            menu.entries = online_entries()
+            menu.index = 1
+            render()
+            send_online_request("download", {
+                subtitleId = e.subtitleId,
+                language = e.language or menu.language
+            })
+        end
+        return
+    end
     local kind = menu.kind
     menu = nil
     if kind == "subs" then
@@ -1315,20 +1454,76 @@ end)
 mp.observe_property("track-list", "native", function(_, value)
     tracks = value or {}
     if menu then
-        local selected = menu.entries[menu.index]
-        local selected_value = selected and selected.value
-        menu.entries = build_entries(menu.kind)
-        menu.index = 1
-        if selected_value ~= nil then
-            for i, e in ipairs(menu.entries) do
-                if e.value ~= nil and tostring(e.value) == tostring(selected_value) then
-                    menu.index = i
-                    break
+        if menu.kind == "online" then
+            menu.entries = online_entries()
+            menu.index = math.max(1, math.min(menu.index, #menu.entries))
+        else
+            local selected = menu.entries[menu.index]
+            local selected_value = selected and selected.value
+            menu.entries = build_entries(menu.kind)
+            menu.index = 1
+            if selected_value ~= nil then
+                for i, e in ipairs(menu.entries) do
+                    if e.value ~= nil and tostring(e.value) == tostring(selected_value) then
+                        menu.index = i
+                        break
+                    end
                 end
             end
         end
     end
     if controls_visible or menu then render() end
+end)
+
+-- Make sure the shared leaves exist before observing them; older mpv builds
+-- only notify observers once a user-data sub-path has been written.
+pcall(mp.set_property, "user-data/jellyfin/request", "")
+pcall(mp.set_property, "user-data/jellyfin/response", "")
+pcall(mp.set_property, "user-data/jellyfin/capability", '{"canDownload":false}')
+
+mp.observe_property("user-data/jellyfin/capability", "string", function(_, value)
+    if type(value) ~= "string" then return end
+    local data = utils.parse_json(value)
+    if type(data) ~= "table" then return end
+    can_download = data.canDownload == true
+    if menu and menu.kind == "subs" then
+        menu.entries = build_entries("subs")
+        menu.index = math.max(1, math.min(menu.index, #menu.entries))
+        render()
+    end
+end)
+
+mp.observe_property("user-data/jellyfin/response", "string", function(_, value)
+    if type(value) ~= "string" then return end
+    local data = utils.parse_json(value)
+    if type(data) ~= "table" then return end
+    if not menu or menu.kind ~= "online" then
+        if data.kind == "downloaded" then
+            show_controls()
+            show_notice("Subtitles added: " .. tostring(data.label or ""))
+        end
+        return
+    end
+    if data.id ~= menu.request_id then return end
+    if data.kind == "results" then
+        menu.language = data.language or menu.language
+        menu.languages = data.languages or menu.languages
+        menu.results = data.results or {}
+        menu.phase = "results"
+        menu.entries = online_entries()
+        menu.index = #menu.results > 0 and 2 or 1
+        render()
+    elseif data.kind == "downloaded" then
+        menu = nil
+        show_controls()
+        show_notice("Subtitles added: " .. tostring(data.label or ""))
+    elseif data.kind == "error" then
+        menu.phase = "error"
+        menu.error = data.message or "Subtitle search failed"
+        menu.entries = online_entries()
+        menu.index = 1
+        render()
+    end
 end)
 
 mp.observe_property("video-params", "native", function(_, value)

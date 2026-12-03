@@ -16,12 +16,14 @@ import { groupByShowPerDay } from './calendar/group'
 import { registerBackupIpc } from './backup-ipc'
 import type {
   Card,
+  DownloadedSubtitle,
   HomeData,
   ItemDetail,
   LibraryView,
   PlaybackData,
   PublicUser,
   RemoteMatch,
+  RemoteSubtitle,
   SessionInfo,
   Settings,
   StoppedItem
@@ -37,7 +39,8 @@ const user = {
   id: 'demo-user',
   name: 'Viewer',
   serverName: 'Demo Server',
-  isAdministrator: true
+  isAdministrator: true,
+  canManageSubtitles: true
 }
 const session: SessionInfo = { signedIn: true, server, user, storage: 'keyring' }
 let currentSession = session
@@ -682,6 +685,66 @@ export function registerMockIpc(): void {
     })
   })
   ipcMain.handle('identify:apply', () => undefined)
+
+  ipcMain.handle('subtitles:capability', () => ({
+    canManage: true,
+    providers: ['Open Subtitles']
+  }))
+  ipcMain.handle('subtitles:search', (_event, _itemId: string, language: string): RemoteSubtitle[] => {
+    const code = language === 'es' ? 'es' : language === 'fr' ? 'fr' : 'en'
+    const names = [
+      'Demo.Movie.2026.1080p.WEB-DL.DDP5.1.x265',
+      'Demo Movie 2026 720p HDTV',
+      'Demo.Movie.2026.2160p.BluRay.REMUX'
+    ]
+    return names.map((name, index) => ({
+      id: `demo-sub-${index + 1}`,
+      name,
+      provider: 'Open Subtitles',
+      language: code,
+      format: 'srt',
+      author: index === 0 ? 'demo' : null,
+      comment: index === 0 ? 'Demo mode: a sample provider result.' : null,
+      downloadCount: 2400 - index * 700,
+      rating: 8.1 - index * 0.4,
+      isHashMatch: index === 0,
+      forced: false,
+      hearingImpaired: false
+    }))
+  })
+  ipcMain.handle(
+    'subtitles:download',
+    (
+      _event,
+      itemId: string,
+      subtitleId: string,
+      language: string,
+      mediaSourceId: string
+    ): DownloadedSubtitle => {
+      const code = language === 'es' ? 'es' : language === 'fr' ? 'fr' : 'en'
+      const captions = `WEBVTT
+
+00:00.000 --> 00:05.000
+Demo subtitles downloaded from ${subtitleId}
+
+00:05.000 --> 00:10.000
+This text is drawn over the running video.
+`
+      return {
+        track: {
+          index: 9,
+          label: `${code.toUpperCase()} · downloaded`,
+          language: code,
+          codec: 'subrip',
+          isText: true,
+          deliveryUrl: `http://demo.local/${itemId}/${mediaSourceId}/subtitles/9.vtt`,
+          selected: false,
+          captions
+        },
+        captions
+      }
+    }
+  )
 
   ipcMain.handle('favourites:toggle', (_event, _id: string, on: boolean) => on)
   ipcMain.handle('watch:mark', (_event, _id: string, watched: boolean) => watched)

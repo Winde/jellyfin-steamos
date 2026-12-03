@@ -110,11 +110,14 @@ prewarm, security and current limits.
 - Movie, series, season and episode pages, cast and More like this.
 - Player: direct play, HLS transcode through hls.js, resume, progress reporting,
   paused scrub, subtitles (external VTT, image subtitles burned in), audio track,
-  quality (4–120 Mbps or no limit), speed and Up Next autoplay.
+  quality (4–120 Mbps or no limit), speed and Up Next autoplay. When a title is
+  missing a language, **Subtitles → Search online…** searches the server's
+  provider and adds the chosen text track to the running stream without
+  restarting it.
 - Optional native mpv engine for SteamOS Game Mode: DirectPlay in a fullscreen
-  mpv window with HDR passthrough, controller-friendly on-screen controls and
-  the same resume and progress reporting. Web stays the default and the Linux
-  AppImage bundles mpv.
+  mpv window with HDR passthrough, controller-friendly on-screen controls, the
+  same online subtitle search and download, and the same resume and progress
+  reporting. Web stays the default and the Linux AppImage bundles mpv.
 - Direct play for MP4 and MKV when the runtime probe supports them; fMP4 HLS
   remux for HEVC/AV1/VP9; codec, level and HDR-aware device profile. The player
   reports Direct play, Direct stream and Transcode separately.

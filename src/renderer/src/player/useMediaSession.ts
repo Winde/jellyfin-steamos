@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PlaybackData } from '@shared/types'
+import type { PlaybackData, SubtitleTrack } from '@shared/types'
 import { detectCapabilities } from '../lib/capabilities'
 import { errorMessage } from '../lib/errors'
 
@@ -24,6 +24,8 @@ interface MediaSession {
   seekTo: (seconds: number) => void
   seekBy: (delta: number) => void
   setRate: (rate: number) => void
+  /** Add a downloaded subtitle to the running stream without reloading it. */
+  addSubtitleTrack: (track: SubtitleTrack, captions?: string) => void
 }
 
 const caps = detectCapabilities()
@@ -64,6 +66,20 @@ export function useMediaSession({
   const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)
   const [ended, setEnded] = useState(false)
+
+  // Text tracks are drawn over the running stream, so switching them needs no
+  // new negotiation. Image tracks must be burned in by the server, and Off may
+  // have to undo a burn-in, so those still reopen playback.
+  const selectedTrack =
+    options.subtitleStreamIndex == null
+      ? null
+      : data?.subtitleTracks.find((track) => track.index === options.subtitleStreamIndex) ?? null
+  const negotiationSubtitle =
+    options.subtitleStreamIndex === undefined
+      ? undefined
+      : selectedTrack?.isText && data
+        ? undefined
+        : options.subtitleStreamIndex
 
   const report = useCallback((paused: boolean, position = currentRef.current): void => {
     const session = dataRef.current
@@ -193,7 +209,7 @@ export function useMediaSession({
         const playback = await window.jellyfin.playback.open(itemId, {
           ...(requestStartMs != null ? { startAtMs: requestStartMs } : {}),
           audioStreamIndex: options.audioStreamIndex,
-          subtitleStreamIndex: options.subtitleStreamIndex,
+          subtitleStreamIndex: negotiationSubtitle,
           maxBitrate: options.maxBitrate ?? undefined,
           forceTranscode: options.forceTranscode,
           capabilities: caps
@@ -279,7 +295,7 @@ export function useMediaSession({
     itemId,
     startAtMs,
     options.audioStreamIndex,
-    options.subtitleStreamIndex,
+    negotiationSubtitle,
     options.maxBitrate,
     options.forceTranscode,
     report
@@ -315,16 +331,40 @@ export function useMediaSession({
     if (video) video.playbackRate = rate
   }, [])
 
+  const addSubtitleTrack = useCallback((track: SubtitleTrack, captions?: string): void => {
+    const current = dataRef.current
+    if (!current) return
+    const nextTrack: SubtitleTrack = {
+      ...track,
+      captions: captions ?? track.captions
+    }
+    const subtitleTracks = current.subtitleTracks
+      .filter((existing) => existing.index !== nextTrack.index)
+      .concat(nextTrack)
+      .sort((a, b) => a.index - b.index)
+    const next = { ...current, subtitleTracks }
+    dataRef.current = next
+    setData(next)
+  }, [])
+
   const wantedSubtitle =
     options.subtitleStreamIndex === undefined
       ? data?.subtitleStreamIndex
       : options.subtitleStreamIndex
-  const captionSource =
+  const wantedTrack =
     data?.subtitleTracks.find(
       (track) => track.isText && track.deliveryUrl && track.index === wantedSubtitle
-    )?.deliveryUrl ?? null
+    ) ?? null
+  const captionSource = wantedTrack?.deliveryUrl ?? null
+  const captionText = wantedTrack?.captions?.trim() ? wantedTrack.captions : null
   const [captionUrl, setCaptionUrl] = useState<string | null>(null)
   useEffect(() => {
+    if (captionText) {
+      // A downloaded track already carries its VTT, so show it with no fetch.
+      const objectUrl = URL.createObjectURL(new Blob([captionText], { type: 'text/vtt' }))
+      setCaptionUrl(objectUrl)
+      return () => URL.revokeObjectURL(objectUrl)
+    }
     if (!captionSource) {
       setCaptionUrl(null)
       return
@@ -345,7 +385,7 @@ export function useMediaSession({
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [captionSource])
+  }, [captionSource, captionText])
 
   return {
     videoRef,
@@ -360,6 +400,7 @@ export function useMediaSession({
     togglePlay,
     seekTo,
     seekBy,
-    setRate
+    setRate,
+    addSubtitleTrack
   }
 }

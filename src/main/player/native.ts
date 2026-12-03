@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
+  DownloadedSubtitle,
   NativeClosedEvent,
   NativePlaybackOptions,
   NativePlayerStatus,
@@ -9,10 +10,13 @@ import type {
   PlaybackData,
   PlaybackOptions,
   ProgressReport,
+  RemoteSubtitle,
   Settings,
-  StopReport
+  StopReport,
+  SubtitleCapability,
+  SubtitleTrack
 } from '@shared/types'
-import { normalizePlayerEngine } from '@shared/settings'
+import { COMMON_LANGUAGES, normalizeLanguageCode, normalizePlayerEngine } from '@shared/settings'
 import { MpvIpc, type MpvMessage } from './mpv-ipc'
 import {
   buildMpvArgs,
@@ -31,6 +35,14 @@ export interface NativePlayerClient {
   startPlayback(report: ProgressReport): Promise<void>
   reportProgress(report: ProgressReport): Promise<void>
   stopPlayback(report: StopReport, options?: { refresh?: boolean; flush?: boolean }): Promise<void>
+  subtitleCapability(): Promise<SubtitleCapability>
+  searchRemoteSubtitles(itemId: string, language: string): Promise<RemoteSubtitle[]>
+  downloadRemoteSubtitle(
+    itemId: string,
+    subtitleId: string,
+    language: string,
+    mediaSourceId: string
+  ): Promise<DownloadedSubtitle>
 }
 
 /** The BrowserWindow surface used here, kept structural for unit tests. */
@@ -342,6 +354,9 @@ export class NativePlayer {
       if (this.phase !== 'playing') throw new Error('Playback ended before it started.')
       this.log('playing')
       this.startProgress()
+      // The renderer asked at app init; main caches it, so this is usually a
+      // cache hit. It only tells the OSD whether to offer the search entry.
+      void this.publishSubtitleCapability()
       return { ok: true }
     } catch (error) {
       let reason = messageOf(error)
@@ -544,12 +559,24 @@ export class NativePlayer {
   }
 
   private async observeProperties(ipc: MpvIpc): Promise<void> {
+    // Create the shared leaves before observing them: a user-data sub-path that
+    // has never been written can be unavailable to some mpv builds.
+    await ipc.command(['set_property', 'user-data/jellyfin/request', ''], 3000).catch(() => {})
+    await ipc.command(['set_property', 'user-data/jellyfin/response', ''], 3000).catch(() => {})
+    await ipc
+      .command(
+        ['set_property', 'user-data/jellyfin/capability', JSON.stringify({ canDownload: false })],
+        3000
+      )
+      .catch(() => {})
+
     const properties: [number, string][] = [
       [1, 'time-pos'],
       [2, 'duration'],
       [3, 'pause'],
       [4, 'aid'],
-      [5, 'sid']
+      [5, 'sid'],
+      [6, 'user-data/jellyfin/request']
     ]
     for (const [id, name] of properties) {
       await ipc.command(['observe_property', id, name], 3000).catch(() => {})
@@ -607,6 +634,213 @@ export class NativePlayer {
     } else {
       const id = this.subtitleTrackIds.get(data.subtitleStreamIndex)
       if (id != null) await ipc.command(['set_property', 'sid', id], 3000).catch(() => {})
+    }
+  }
+
+  private async publishSubtitleCapability(): Promise<void> {
+    if (!this.ipc) return
+    const capability = await this.client.subtitleCapability().catch(() => null)
+    if (!capability || !this.ipc) return
+    const payload = JSON.stringify({
+      canDownload: capability.canManage,
+      providers: capability.providers
+    })
+    await this.ipc
+      .command(['set_property', 'user-data/jellyfin/capability', payload], 3000)
+      .catch(() => {})
+  }
+
+  private sendSubtitleResponse(payload: Record<string, unknown>): void {
+    if (!this.ipc) return
+    const json = JSON.stringify(payload)
+    void this.ipc
+      .command(['set_property', 'user-data/jellyfin/response', json], 3000)
+      .catch(() => {})
+  }
+
+  private async handleSubtitleRequest(value: unknown): Promise<void> {
+    if (this.phase !== 'playing' || !this.data) return
+    let text: string | null = null
+    if (typeof value === 'string') text = value
+    else if (value && typeof value === 'object') {
+      try {
+        text = JSON.stringify(value)
+      } catch {
+        text = null
+      }
+    }
+    if (!text) return
+    let request: { id?: unknown; kind?: unknown; language?: unknown; subtitleId?: unknown }
+    try {
+      request = JSON.parse(text) as typeof request
+    } catch {
+      return
+    }
+    if (typeof request.id !== 'number') return
+    const id = request.id
+    const language =
+      typeof request.language === 'string' && request.language
+        ? request.language
+        : this.defaultSubtitleLanguage()
+    if (request.kind === 'search') {
+      await this.searchNativeSubtitles(id, language)
+    } else if (request.kind === 'download' && typeof request.subtitleId === 'string') {
+      await this.downloadNativeSubtitle(id, request.subtitleId, language)
+    }
+  }
+
+  private defaultSubtitleLanguage(): string {
+    const settings = this.settings.get()
+    const preferred =
+      settings.preferredSubtitleLanguages.find((preference) => preference.show) ??
+      settings.preferredSubtitleLanguages[0]
+    return (
+      normalizeLanguageCode(preferred?.language) ??
+      normalizeLanguageCode(this.data?.audioTracks.find((track) => track.selected)?.language) ??
+      'en'
+    )
+  }
+
+  private subtitleLanguageChoices(): { code: string; label: string }[] {
+    const codes: string[] = []
+    const add = (value: string | null | undefined): void => {
+      const code = normalizeLanguageCode(value)
+      if (code && !codes.includes(code)) codes.push(code)
+    }
+    for (const preference of this.settings.get().preferredSubtitleLanguages) {
+      add(preference.language)
+    }
+    add(this.data?.audioTracks.find((track) => track.selected)?.language)
+    for (const code of ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'nl', 'pl']) {
+      add(code)
+    }
+    return codes.map((code) => ({
+      code,
+      label: COMMON_LANGUAGES.find((language) => language.code === code)?.label ?? code.toUpperCase()
+    }))
+  }
+
+  private async searchNativeSubtitles(id: number, language: string): Promise<void> {
+    const data = this.data
+    if (!data) return
+    try {
+      const capability = await this.client.subtitleCapability()
+      if (!capability.canManage) {
+        this.sendSubtitleResponse({
+          id,
+          kind: 'error',
+          message: 'This account cannot download subtitles.'
+        })
+        return
+      }
+      if (capability.providers && capability.providers.length === 0) {
+        this.sendSubtitleResponse({
+          id,
+          kind: 'error',
+          message: 'No subtitle download provider is installed on the server.'
+        })
+        return
+      }
+      const results = await this.client.searchRemoteSubtitles(data.itemId, language)
+      this.sendSubtitleResponse({
+        id,
+        kind: 'results',
+        language,
+        languages: this.subtitleLanguageChoices(),
+        results: results.map((result) => ({
+          id: result.id,
+          name: result.name,
+          meta: [
+            result.provider,
+            result.format?.toUpperCase() ?? null,
+            result.downloadCount != null ? `${result.downloadCount} downloads` : null,
+            result.isHashMatch ? 'exact match' : null
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          language: result.language ?? language
+        }))
+      })
+    } catch (error) {
+      this.sendSubtitleResponse({ id, kind: 'error', message: messageOf(error) })
+    }
+  }
+
+  private async downloadNativeSubtitle(
+    id: number,
+    subtitleId: string,
+    language: string
+  ): Promise<void> {
+    const data = this.data
+    if (!data) return
+    try {
+      const downloaded = await this.client.downloadRemoteSubtitle(
+        data.itemId,
+        subtitleId,
+        language,
+        data.mediaSourceId
+      )
+      if (!downloaded.track.isText) {
+        this.sendSubtitleResponse({
+          id,
+          kind: 'error',
+          message: 'This subtitle format needs the Web player so it can be burned in.'
+        })
+        return
+      }
+      const added = await this.addNativeSubtitle(downloaded.track)
+      if (!added) {
+        this.sendSubtitleResponse({
+          id,
+          kind: 'error',
+          message: 'mpv could not add the downloaded subtitle.'
+        })
+        return
+      }
+      this.sendSubtitleResponse({ id, kind: 'downloaded', label: downloaded.track.label })
+    } catch (error) {
+      this.sendSubtitleResponse({ id, kind: 'error', message: messageOf(error) })
+    }
+  }
+
+  private async addNativeSubtitle(track: SubtitleTrack): Promise<boolean> {
+    const ipc = this.ipc
+    if (!ipc || !track.deliveryUrl) return false
+    let url: string
+    try {
+      url = this.client.nativeStreamUrl(track.deliveryUrl)
+    } catch {
+      return false
+    }
+    const before = new Set((await this.trackList()).map((entry) => entry.id))
+    try {
+      const args = ['sub-add', url, 'cached', track.label]
+      if (track.language) args.push(track.language)
+      const result = await ipc.command(args, 5000)
+      const tracks = await this.trackList()
+      this.tracks = tracks
+      const added =
+        typeof result === 'number'
+          ? result
+          : tracks.find((entry) => entry.type === 'sub' && !before.has(entry.id))?.id
+      if (typeof added !== 'number') return false
+      this.subtitleTrackIds.set(track.index, added)
+      this.selectedSubtitle = track.index
+      if (this.data) {
+        this.data = {
+          ...this.data,
+          subtitleTracks: [
+            ...this.data.subtitleTracks.filter((entry) => entry.index !== track.index),
+            track
+          ],
+          subtitleStreamIndex: track.index
+        }
+      }
+      await ipc.command(['set_property', 'sid', added], 3000).catch(() => {})
+      return true
+    } catch (error) {
+      this.log(`could not add downloaded subtitle: ${messageOf(error)}`)
+      return false
     }
   }
 
@@ -700,6 +934,9 @@ export class NativePlayer {
       case 'sid':
         this.selectedSubtitle = this.indexForTrack(this.subtitleTrackIds, message.data)
         this.reportNow()
+        break
+      case 'user-data/jellyfin/request':
+        void this.handleSubtitleRequest(message.data)
         break
       default:
         break

@@ -393,6 +393,11 @@ Search
 - Subtitle menu starts with `Off`; audio menu lists the server's tracks by
   language/title; quality lists `Auto`, 4–120 Mbps and `No limit`; speed
   0.75/1/1.25/1.5/2×.
+- When the account may manage subtitles, the subtitle menu also ends with
+  `Search online…`. It opens a language row and the server's provider results;
+  A downloads the chosen result and turns the new text track on without
+  restarting playback. B closes the search. The empty state names a missing
+  provider when the app's startup check found none.
 - Startup shows a spinner with the title after 300 ms. A failed open shows the
   error and `Try again` (A) plus Back.
 - Up Next card: bottom-right, artwork, title, `Playing in 15…`, progress bar.

@@ -11,6 +11,7 @@ import {
   normalizeHdrMode,
   normalizeHomeOrder,
   normalizeHomeRowShapes,
+  jellyfinLanguageCode,
   normalizeLanguagePreferences,
   normalizePlayerEngine,
   normalizeSettings,
@@ -233,5 +234,14 @@ describe('language preferences', () => {
     expect(normalizeSubtitlePreferences(undefined, 'spa')).toEqual([
       { language: 'es', show: true }
     ])
+  })
+})
+
+describe('remote subtitle language codes', () => {
+  it('maps Settings codes to the three-letter form Jellyfin expects', () => {
+    expect(jellyfinLanguageCode('en')).toBe('eng')
+    expect(jellyfinLanguageCode('es-ES')).toBe('spa')
+    expect(jellyfinLanguageCode('fra')).toBe('fra')
+    expect(jellyfinLanguageCode('unknown value')).toBe('eng')
   })
 })

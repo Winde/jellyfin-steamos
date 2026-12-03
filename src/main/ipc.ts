@@ -324,6 +324,21 @@ export function registerIpc(): void {
     client.applyRemoteMatch(itemId, match)
   )
 
+  ipcMain.handle('subtitles:capability', () => client.subtitleCapability())
+  ipcMain.handle('subtitles:search', (_event, itemId: string, language: string) =>
+    client.searchRemoteSubtitles(itemId, language)
+  )
+  ipcMain.handle(
+    'subtitles:download',
+    (
+      _event,
+      itemId: string,
+      subtitleId: string,
+      language: string,
+      mediaSourceId: string
+    ) => client.downloadRemoteSubtitle(itemId, subtitleId, language, mediaSourceId)
+  )
+
   ipcMain.handle('favourites:toggle', (_event, itemId: string, on: boolean) =>
     client.toggleFavourite(itemId, on)
   )

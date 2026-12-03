@@ -283,6 +283,64 @@ export function normalizeLanguageCode(value: unknown): string | null {
   return primary
 }
 
+/** ISO 639-2/B codes Jellyfin's subtitle search expects, keyed by Settings code. */
+const JELLYFIN_LANGUAGE_CODES: Record<string, string> = {
+  en: 'eng',
+  es: 'spa',
+  fr: 'fra',
+  de: 'deu',
+  it: 'ita',
+  pt: 'por',
+  ja: 'jpn',
+  ko: 'kor',
+  zh: 'zho',
+  ru: 'rus',
+  nl: 'nld',
+  pl: 'pol',
+  tr: 'tur',
+  sv: 'swe',
+  no: 'nor',
+  da: 'dan',
+  fi: 'fin',
+  cs: 'ces',
+  el: 'ell',
+  he: 'heb',
+  ar: 'ara',
+  hi: 'hin',
+  th: 'tha',
+  uk: 'ukr',
+  ro: 'ron',
+  hu: 'hun',
+  bg: 'bul',
+  ca: 'cat',
+  gl: 'glg',
+  eu: 'eus',
+  is: 'isl',
+  ga: 'gle',
+  mt: 'mlt',
+  hr: 'hrv',
+  sr: 'srp',
+  sk: 'slk',
+  sl: 'slv',
+  lt: 'lit',
+  lv: 'lav',
+  et: 'est',
+  fa: 'fas',
+  id: 'ind',
+  vi: 'vie',
+  ms: 'msa',
+  tl: 'tgl',
+  bn: 'ben',
+  ur: 'urd'
+}
+
+/** The three-letter language Jellyfin's remote subtitle search takes. */
+export function jellyfinLanguageCode(value: unknown): string {
+  const normalized = normalizeLanguageCode(value)
+  if (!normalized) return 'eng'
+  return JELLYFIN_LANGUAGE_CODES[normalized] ?? normalized
+}
+
 /** Keep known ids unique, then append any shelves a newer build added. */
 export function normalizeHomeOrder(order: unknown): string[] {
   const known = Array.isArray(order)

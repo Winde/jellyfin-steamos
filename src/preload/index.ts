@@ -53,6 +53,12 @@ const api: JellyfinApi = {
     search: (kind, search) => ipcRenderer.invoke('identify:search', kind, search),
     apply: (itemId, match) => ipcRenderer.invoke('identify:apply', itemId, match)
   },
+  subtitles: {
+    capability: () => ipcRenderer.invoke('subtitles:capability'),
+    search: (itemId, language) => ipcRenderer.invoke('subtitles:search', itemId, language),
+    download: (itemId, subtitleId, language, mediaSourceId) =>
+      ipcRenderer.invoke('subtitles:download', itemId, subtitleId, language, mediaSourceId)
+  },
   favourites: {
     toggle: (itemId, on) => ipcRenderer.invoke('favourites:toggle', itemId, on)
   },

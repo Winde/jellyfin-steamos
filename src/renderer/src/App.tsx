@@ -8,6 +8,7 @@ import type {
   NativeClosedEvent,
   SessionInfo,
   Settings,
+  SubtitleCapability,
   UpdateInfo
 } from '@shared/types'
 import { useInput, type Action } from './input/useInput'
@@ -90,6 +91,7 @@ export default function App(): React.JSX.Element {
   const [version, setVersion] = useState<string | null>(null)
   const [autoplayNext, setAutoplayNext] = useState(true)
   const [appSettings, setAppSettings] = useState<Settings | null>(null)
+  const [subtitleCapability, setSubtitleCapability] = useState<SubtitleCapability | null>(null)
   const [libraries, setLibraries] = useState<LibraryView[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
   const [refreshingContent, setRefreshingContent] = useState(false)
@@ -261,6 +263,34 @@ export default function App(): React.JSX.Element {
     const timer = window.setTimeout(() => setNativeNotice(null), NATIVE_NOTICE_MS)
     return () => window.clearTimeout(timer)
   }, [nativeNotice])
+
+  // Ask once per account, in the background. Main caches the answer too, so a
+  // late screen or a re-render never turns this into a per-search round-trip.
+  const capabilityScope =
+    session.signedIn && session.user
+      ? `${session.server?.id ?? ''}:${session.user.id}:${
+          session.user.canManageSubtitles ? 1 : 0
+        }:${session.user.isAdministrator ? 1 : 0}`
+      : null
+  useEffect(() => {
+    if (!capabilityScope) {
+      setSubtitleCapability(null)
+      return
+    }
+    setSubtitleCapability(null)
+    let cancelled = false
+    void window.jellyfin.subtitles
+      .capability()
+      .then((value) => {
+        if (!cancelled) setSubtitleCapability(value)
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleCapability(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [capabilityScope])
 
   const closePlayer = useCallback(() => {
     setPlayer(null)
@@ -1240,6 +1270,18 @@ export default function App(): React.JSX.Element {
           itemId={player.itemId}
           startAtMs={player.startAtMs}
           autoplayNext={autoplayNext}
+          canDownloadSubtitles={
+            subtitleCapability?.canManage ??
+            session.user?.canManageSubtitles ??
+            session.user?.isAdministrator ??
+            false
+          }
+          subtitleProviders={subtitleCapability?.providers ?? null}
+          preferredSubtitleLanguage={
+            appSettings?.preferredSubtitleLanguages.find((language) => language.show)?.language ??
+            appSettings?.preferredSubtitleLanguages[0]?.language ??
+            null
+          }
           onClose={closePlayer}
           onPlayNext={playNext}
         />

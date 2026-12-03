@@ -139,6 +139,13 @@ Subtitles are selected by mpv track id, mapped from Jellyfin's FFmpeg stream
 index (see below). Quality is not offered natively because the engine always
 DirectPlays; speed is handled by mpv.
 
+When the account may manage subtitles, the subtitle menu also ends with
+**Search online…**. The OSD asks the main process for the server's provider
+results through mpv's shared `user-data` properties, cycles the language in the
+first row, downloads the chosen result, then adds it with `sub-add` and selects
+it without restarting playback. Image-only downloads still need the Web player
+so the server can burn them in.
+
 Left/right is a two-speed seek, matching the Web player. A tap steps ±10 s;
 holding keeps moving and accelerates through 1, 3, 10 and 30 minutes of media
 per second, with a pill above the bar showing the step and the target time in
