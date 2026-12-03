@@ -46,9 +46,9 @@ Consequences:
 - Mid-series with a playable next episode: appears, labelled `Next: S2E04` or
   `Continue: S2E04` when that episode has a resume point.
 - Caught up, next season announced as virtual episodes: appears, labelled
-  `Upcoming: S3E01`.
+  `Upcoming: S3E01 - Airs 5 Dec`.
 - Caught up, an aired episode's file is missing: appears, labelled
-  `Missing: S2E05`.
+  `Missing: S2E05 - Air Date 5 Dec`.
 - Finished with no later episode: absent.
 - Only an earlier gap (a missing episode before the furthest watched one):
   absent. It is not "next".

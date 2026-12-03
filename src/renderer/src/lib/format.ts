@@ -1,3 +1,7 @@
+import { shortDate } from '@shared/day'
+
+export { shortDate }
+
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
   const total = Math.floor(seconds)
@@ -21,16 +25,6 @@ export function progressLabel(progress: number | undefined): string | null {
   return `${Math.round(progress * 100)}%`
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** Jellyfin air dates are UTC midnights, so format the UTC day, not the local one. */
-export function shortDate(value: string | null | undefined): string | null {
-  if (!value) return null
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return null
-  return `${date.getUTCDate()} ${SHORT_MONTHS[date.getUTCMonth()]}`
-}
-
 export function isFutureDate(value: string | null | undefined): boolean {
   if (!value) return false
   const time = new Date(value).getTime()
@@ -46,9 +40,7 @@ export function episodeAvailabilityLabel(
   available: boolean | undefined
 ): string | null {
   if (available !== false) return null
-  if (isFutureDate(premiereDate)) {
-    const date = shortDate(premiereDate)
-    return date ? `Airs ${date}` : 'Upcoming'
-  }
-  return 'Missing'
+  const date = shortDate(premiereDate)
+  if (isFutureDate(premiereDate)) return date ? `Airs ${date}` : 'Upcoming'
+  return date ? `Missing - Air Date ${date}` : 'Missing'
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { shortDate } from '@shared/day'
 import type { BaseItem } from './types'
 import {
   buildWatchingCards,
@@ -79,16 +80,16 @@ describe('watchingEntries', () => {
     const future = new Date(Date.now() + 86_400_000).toISOString()
     const entries = watchingEntries([], [played('a', 4)], [virtual('a', 5, future)])
     expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({ seriesId: 'a', label: 'Upcoming: S1E05' })
+    expect(entries[0]).toMatchObject({
+      seriesId: 'a',
+      label: `Upcoming: S1E05 - Airs ${shortDate(future)}`
+    })
   })
 
   it('keeps a fully watched series with a missing episode after the last watched', () => {
-    const entries = watchingEntries(
-      [],
-      [played('a', 4)],
-      [virtual('a', 5, new Date(Date.now() - 86_400_000).toISOString())]
-    )
-    expect(entries[0].label).toBe('Missing: S1E05')
+    const premiere = new Date(Date.now() - 86_400_000).toISOString()
+    const entries = watchingEntries([], [played('a', 4)], [virtual('a', 5, premiere)])
+    expect(entries[0].label).toBe(`Missing: S1E05 - Air Date ${shortDate(premiere)}`)
   })
 
   it('ignores virtual episodes at or before the furthest watched episode', () => {
@@ -131,7 +132,7 @@ describe('watchingEntries', () => {
         virtual('a', 4, '2025-01-04T00:00:00.000Z')
       ]
     )
-    expect(entries[0].label).toBe('Missing: S1E04')
+    expect(entries[0].label).toBe('Missing: S1E04 - Air Date 4 Jan')
   })
 
   it('drops stopped series', () => {

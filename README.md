@@ -100,8 +100,9 @@ prewarm, security and current limits.
 - Server discovery, Quick Connect and username/password sign-in.
 - Home rows: Continue watching, Your shows, Next up, Upcoming episodes, My media,
   Recently added movies, Recently added episodes, Favourites.
-- Missing and unaired episodes stay visible with **Missing** / **Airs 4 Dec**
-  badges; the **Upcoming episodes** shelf lists the nearest unaired ones.
+- Missing and unaired episodes stay visible with **Missing - Air Date 4 Dec** /
+  **Airs 4 Dec** badges; the **Upcoming episodes** shelf lists the nearest
+  unaired ones.
 - Live content updates over Jellyfin's WebSocket: a completed library scan
   refreshes Home, Browse, Favourites and the open Detail page without a
   restart. **Settings → Server → Refresh content** is the manual fallback.
@@ -129,7 +130,8 @@ prewarm, security and current limits.
   poster per show with an episode still ahead of the furthest one watched —
   playable, missing, or not yet aired. A caught-up show with an announced or
   missing episode stays on the shelf instead of disappearing, labelled
-  "Upcoming" or "Missing". **Settings → Home & menus → Your shows** stores a
+  `Upcoming: S3E01 - Airs 5 Dec` or `Missing: S2E05 - Air Date 5 Dec`.
+  **Settings → Home & menus → Your shows** stores a
   precedence list for its order: an episode ready now first and the most recently
   watched next by default, with in-progress, air-date and title rules also
   available. **Stop watching** on a series page removes it from that shelf and

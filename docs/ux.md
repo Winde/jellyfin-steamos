@@ -135,8 +135,9 @@ Home
   runtime as the second line.
 - Your shows uses series posters: one card per started series with an episode
   after the furthest one watched. The subtitle says `Next`, `Continue`,
-  `Upcoming` or `Missing`, so a caught-up show with an announced or missing
-  episode stays on the shelf. Ordering follows the Home & menus → Your shows
+  `Upcoming` or `Missing`, with the air date when one is known for a waiting
+  episode, so a caught-up show with an announced or missing episode stays on the
+  shelf. Ordering follows the Home & menus → Your shows
   rules; the default is an episode ready now first, then the most recently
   watched show. The rules, local stop list and upstream proposal are in
   [client-side-enhancements.md](client-side-enhancements.md).

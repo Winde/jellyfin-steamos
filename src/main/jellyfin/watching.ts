@@ -1,4 +1,5 @@
 import type { Card, HomeRowShape, WatchingSortRule } from '@shared/types'
+import { shortDate } from '@shared/day'
 import { episodeLabel, toCard } from './map'
 import type { BaseItem } from './types'
 
@@ -15,7 +16,7 @@ export interface WatchingEntry {
   lastPlayedAt: number
   /** Premiere of the next/missing/upcoming episode, for the air-date rule. */
   nextPremiereAt: number | null
-  /** Card subtitle, e.g. "Next: S2E04", "Missing: S2E05". */
+  /** Card subtitle, e.g. "Next: S2E04", "Missing: S2E05 - Air Date 5 Dec". */
   label: string | null
 }
 
@@ -64,7 +65,11 @@ function labelFor(state: WatchingState, episode: BaseItem): string {
         : state === 'upcoming'
           ? 'Upcoming'
           : 'Missing'
-  return label ? `${prefix}: ${label}` : prefix
+  const base = label ? `${prefix}: ${label}` : prefix
+  if (state !== 'missing' && state !== 'upcoming') return base
+  const date = shortDate(episode.PremiereDate)
+  if (!date) return base
+  return `${base} - ${state === 'missing' ? `Air Date ${date}` : `Airs ${date}`}`
 }
 
 function isPlayable(entry: WatchingEntry): boolean {

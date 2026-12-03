@@ -10,7 +10,7 @@ import { RefreshNote } from '../components/RefreshNote'
 import { SkeletonBlock, SkeletonRows } from '../components/Skeleton'
 import { ErrorNote } from '../components/ui'
 import { errorMessage } from '../lib/errors'
-import { episodeAvailabilityLabel, runtimeLabel } from '../lib/format'
+import { episodeAvailabilityLabel, isFutureDate, runtimeLabel } from '../lib/format'
 
 const detailCache = new Map<string, ItemDetailData>()
 
@@ -120,6 +120,7 @@ export function Detail({
   const selectedSeason = data.seasons[Math.min(seasonIndex, Math.max(0, data.seasons.length - 1))]
   const canExpand = data.overview.length > 360
   const availability = episodeAvailabilityLabel(data.premiereDate, data.available)
+  const missing = data.available === false && !isFutureDate(data.premiereDate)
   const identifyKind = data.kind === 'movie' || data.kind === 'series' ? data.kind : null
   const canStopWatching =
     data.kind === 'series' || (data.kind === 'movie' && (resuming || isStopped))
@@ -249,9 +250,9 @@ export function Detail({
           {meta ? <p className="page-head__sub">{meta}</p> : null}
           {availability ? (
             <p
-              className={`page-head__availability${availability === 'Missing' ? ' is-missing' : ' is-upcoming'}`}
+              className={`page-head__availability${missing ? ' is-missing' : ' is-upcoming'}`}
             >
-              {availability === 'Missing'
+              {missing
                 ? 'Missing from your library'
                 : `${availability} · Not yet in your library`}
             </p>

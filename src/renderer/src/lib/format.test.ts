@@ -7,9 +7,12 @@ describe('episode availability', () => {
     expect(shortDate('not a date')).toBeNull()
   })
 
-  it('labels released but absent episodes as missing', () => {
-    expect(episodeAvailabilityLabel('2000-01-01T00:00:00.000Z', false)).toBe('Missing')
+  it('labels released but absent episodes as missing with their air date', () => {
+    expect(episodeAvailabilityLabel('2000-01-01T00:00:00.000Z', false)).toBe(
+      'Missing - Air Date 1 Jan'
+    )
     expect(episodeAvailabilityLabel(null, false)).toBe('Missing')
+    expect(episodeAvailabilityLabel('not a date', false)).toBe('Missing')
   })
 
   it('labels unaired episodes with their air date', () => {

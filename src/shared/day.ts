@@ -76,6 +76,16 @@ export function sourceDay(value: string | null | undefined): string | null {
   return isDay(day) ? day : null
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** Jellyfin air dates are UTC midnights, so format the UTC day, not the local one. */
+export function shortDate(value: string | null | undefined): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return null
+  return `${date.getUTCDate()} ${SHORT_MONTHS[date.getUTCMonth()]}`
+}
+
 export function weekdayIndex(day: string, weekStart: CalendarWeekStart = 'monday'): number {
   const weekday = utcNoon(day).getUTCDay()
   return weekStart === 'sunday' ? weekday : (weekday + 6) % 7
