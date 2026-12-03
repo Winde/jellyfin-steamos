@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0
+
+- **Search online** in the player's Subtitles menu finds subtitles from the
+  providers installed on the Jellyfin server and downloads one without leaving
+  playback.
+- On the Web player, a downloaded text subtitle is added to the running stream
+  and turned on immediately; image subtitles still reload for burn-in.
+- The native mpv OSD has the same flow: **Search online…**, language cycling,
+  provider results, and the downloaded track added with `sub-add`.
+- The account policy and installed-provider check runs once at startup and is
+  cached, so opening the menu or downloading does not repeat it.
+- A missing provider, a restricted account and an empty result each get a
+  distinct message.
+
 ## 2.1.0
 
 - **Settings → User** is the signed-in account: profile picture, password,
