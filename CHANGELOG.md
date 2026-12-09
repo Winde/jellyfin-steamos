@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.0
+
+- **Search online…** in the native player now opens a centered modal matching
+  the Web dialog: language chips, scrollable two-line results, and
+  loading/empty/error/downloading states with footer hints.
+- Changing the language re-runs the search; the mouse wheel scrolls the
+  results; downloaded tracks are added and selected without restarting
+  playback.
+- Native subtitle menus use Jellyfin's labels and language metadata, so both
+  engines show the same tracks with the same names.
+
 ## 2.4.1
 
 - Embedded YouTube trailers now play in the packaged app. The renderer runs
