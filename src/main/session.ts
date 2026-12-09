@@ -157,7 +157,7 @@ export function userInfo(session: StoredSession): UserInfo {
     name: session.userName,
     serverName: session.serverName,
     isAdministrator: session.isAdministrator === true,
-    canManageSubtitles: session.canManageSubtitles ?? session.isAdministrator === true,
+    canManageSubtitles: session.isAdministrator === true || session.canManageSubtitles === true,
     imageTag: session.imageTag ?? null
   }
 }

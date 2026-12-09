@@ -120,6 +120,19 @@ export interface JellyfinClientOptions {
   onDataChanged?: () => void
 }
 
+type SubtitlePolicy =
+  | { IsAdministrator?: boolean; EnableSubtitleManagement?: boolean }
+  | undefined
+
+/**
+ * Jellyfin's authorization handler lets administrators manage subtitles even
+ * when the account policy flag is off, and Jellyfin Web shows the same rule.
+ * `EnableSubtitleManagement` defaults to false, including for a fresh admin.
+ */
+function allowsSubtitleManagement(policy: SubtitlePolicy): boolean {
+  return policy?.IsAdministrator === true || policy?.EnableSubtitleManagement === true
+}
+
 function sameServer(a: string, b: string): boolean {
   return a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase()
 }
@@ -189,8 +202,7 @@ export class JellyfinClient {
       userId: me.Id,
       userName: me.Name,
       isAdministrator: me.Policy?.IsAdministrator === true,
-      canManageSubtitles:
-        me.Policy?.EnableSubtitleManagement ?? me.Policy?.IsAdministrator ?? false,
+      canManageSubtitles: allowsSubtitleManagement(me.Policy),
       imageTag: me.PrimaryImageTag ?? null
     }
     this.options.session.save(next)
@@ -217,10 +229,7 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? username.trim(),
       isAdministrator: result.User.Policy?.IsAdministrator === true,
-      canManageSubtitles:
-        result.User.Policy?.EnableSubtitleManagement ??
-        result.User.Policy?.IsAdministrator ??
-        false,
+      canManageSubtitles: allowsSubtitleManagement(result.User.Policy),
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId
@@ -287,10 +296,7 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? target.Name,
       isAdministrator: result.User.Policy?.IsAdministrator === true,
-      canManageSubtitles:
-        result.User.Policy?.EnableSubtitleManagement ??
-        result.User.Policy?.IsAdministrator ??
-        false,
+      canManageSubtitles: allowsSubtitleManagement(result.User.Policy),
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
@@ -392,10 +398,7 @@ export class JellyfinClient {
       userId: result.User.Id,
       userName: result.User.Name ?? 'Jellyfin user',
       isAdministrator: result.User.Policy?.IsAdministrator === true,
-      canManageSubtitles:
-        result.User.Policy?.EnableSubtitleManagement ??
-        result.User.Policy?.IsAdministrator ??
-        false,
+      canManageSubtitles: allowsSubtitleManagement(result.User.Policy),
       imageTag: result.User.PrimaryImageTag ?? null,
       token: result.AccessToken,
       deviceId: this.options.session.deviceId()
@@ -961,7 +964,9 @@ export class JellyfinClient {
   }
 
   private async resolveSubtitleCapability(session: StoredSession): Promise<SubtitleCapability> {
-    const canManage = session.canManageSubtitles ?? session.isAdministrator === true
+    // Jellyfin lets administrators manage subtitles regardless of the policy
+    // flag, which defaults to false even for the first admin of a server.
+    const canManage = session.isAdministrator === true || session.canManageSubtitles === true
     if (!canManage) return { canManage: false, providers: null }
     if (!session.isAdministrator) return { canManage: true, providers: null }
     try {
@@ -976,11 +981,11 @@ export class JellyfinClient {
         })
         .map((plugin) => plugin.Name ?? 'Subtitle provider')
       return { canManage: true, providers }
-    } catch (error) {
-      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
-        return { canManage: true, providers: null }
-      }
-      throw error
+    } catch {
+      // The plugin list only refines the empty state. A failed listing must
+      // never hide search, especially in the native player, which has no
+      // renderer-side fallback; the search itself reports a server problem.
+      return { canManage: true, providers: null }
     }
   }
 

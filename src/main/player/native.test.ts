@@ -433,6 +433,79 @@ describe('native subtitle channel', () => {
     })
   })
 
+  it('publishes no search entry for an account that may not download', async () => {
+    const { client, subtitleCapability } = fakeClient(playback)
+    subtitleCapability.mockResolvedValueOnce({ canManage: false, providers: null })
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      ipc: typeof ipc | null
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.ipc = ipc
+
+    await internals.publishSubtitleCapability()
+
+    const capabilityCommand = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+    )
+    expect(JSON.parse(String(capabilityCommand?.[2]))).toMatchObject({
+      canDownload: false,
+      providers: null
+    })
+  })
+
+  it('refuses a search request when the account may not download', async () => {
+    const { client, subtitleCapability, searchRemoteSubtitles } = fakeClient(playback)
+    subtitleCapability.mockResolvedValueOnce({ canManage: false, providers: null })
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      phase: string
+      data: PlaybackData | null
+      ipc: typeof ipc | null
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.ipc = ipc
+
+    internals.handleEvent({
+      event: 'property-change',
+      name: 'user-data/jellyfin/request',
+      data: JSON.stringify({ id: 9, kind: 'search', language: 'en' })
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        commands.some(
+          (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+        )
+      ).toBe(true)
+    )
+    const response = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+    )
+    expect(JSON.parse(String(response?.[2]))).toMatchObject({
+      id: 9,
+      kind: 'error',
+      message: 'This account cannot download subtitles.'
+    })
+    expect(searchRemoteSubtitles).not.toHaveBeenCalled()
+  })
+
   it('answers an OSD search request with results', async () => {
     const { client, searchRemoteSubtitles } = fakeClient(playback)
     const service = player(client, async () => command)

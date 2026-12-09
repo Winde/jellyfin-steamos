@@ -74,15 +74,22 @@ function vtt(): Response {
 interface Harness {
   client: JellyfinClient
   calls: { url: string; init?: RequestInit }[]
-  state: { downloaded: boolean; refuse: boolean }
+  state: { downloaded: boolean; refuse: boolean; pluginsStatus: number }
 }
 
-function harness(): Harness {
-  const state = { downloaded: false, refuse: false }
+function harness(
+  options: { account?: Partial<StoredSession>; pluginsStatus?: number } = {}
+): Harness {
+  const account: StoredSession = { ...signedIn, ...options.account }
+  const state = {
+    downloaded: false,
+    refuse: false,
+    pluginsStatus: options.pluginsStatus ?? 200
+  }
   const calls: { url: string; init?: RequestInit }[] = []
 
   const session = {
-    read: () => signedIn,
+    read: () => account,
     save: () => undefined,
     clear: () => undefined,
     deviceId: () => 'device-1',
@@ -90,17 +97,17 @@ function harness(): Harness {
     info: (): SessionInfo => ({
       signedIn: true,
       server: {
-        url: signedIn.serverUrl,
-        name: signedIn.serverName,
-        version: signedIn.serverVersion,
-        id: signedIn.serverId
+        url: account.serverUrl,
+        name: account.serverName,
+        version: account.serverVersion,
+        id: account.serverId
       },
       user: {
-        id: signedIn.userId,
-        name: signedIn.userName,
-        serverName: signedIn.serverName,
-        isAdministrator: true,
-        canManageSubtitles: true
+        id: account.userId,
+        name: account.userName,
+        serverName: account.serverName,
+        isAdministrator: account.isAdministrator === true,
+        canManageSubtitles: account.canManageSubtitles === true
       },
       storage: 'keyring'
     })
@@ -143,6 +150,9 @@ function harness(): Harness {
       return json({ message: 'Forbidden' }, 403)
     }
     if (path === '/Plugins') {
+      if (state.pluginsStatus !== 200) {
+        return json({ message: 'Plugin listing failed' }, state.pluginsStatus)
+      }
       return json([
         {
           Name: 'Open Subtitles',
@@ -194,6 +204,41 @@ describe('JellyfinClient remote subtitles', () => {
       providers: ['Open Subtitles']
     })
     expect(calls.filter((call) => call.url.endsWith('/Plugins'))).toHaveLength(1)
+  })
+
+  it('allows a fresh administrator whose policy flag is off', async () => {
+    // Jellyfin's default admin has EnableSubtitleManagement false; the server
+    // still serves RemoteSearch/Subtitles to administrators.
+    const { client, calls } = harness({
+      account: { isAdministrator: true, canManageSubtitles: false }
+    })
+
+    await expect(client.subtitleCapability()).resolves.toEqual({
+      canManage: true,
+      providers: ['Open Subtitles']
+    })
+    expect(calls.some((call) => call.url.endsWith('/Plugins'))).toBe(true)
+  })
+
+  it('does not offer search to a restricted account', async () => {
+    const { client, calls } = harness({
+      account: { isAdministrator: false, canManageSubtitles: false }
+    })
+
+    await expect(client.subtitleCapability()).resolves.toEqual({
+      canManage: false,
+      providers: null
+    })
+    expect(calls.some((call) => call.url.endsWith('/Plugins'))).toBe(false)
+  })
+
+  it('keeps search available when the plugin list cannot be read', async () => {
+    const { client } = harness({ pluginsStatus: 500 })
+
+    await expect(client.subtitleCapability()).resolves.toEqual({
+      canManage: true,
+      providers: null
+    })
   })
 
   it('searches the providers with a three-letter language and maps the results', async () => {

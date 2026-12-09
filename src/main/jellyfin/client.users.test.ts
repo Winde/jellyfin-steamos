@@ -5,7 +5,7 @@ import { nativeImage } from 'electron'
 import type { SessionInfo } from '@shared/types'
 import type { HomeStore, PageStore } from '../cache'
 import type { SettingsStore } from '../settings'
-import type { SessionStore, StoredSession } from '../session'
+import { userInfo, type SessionStore, type StoredSession } from '../session'
 import type { WatchingStore } from '../watching'
 import { JellyfinClient } from './client'
 
@@ -58,7 +58,7 @@ const adaAuth = {
     Name: 'Ada',
     ServerId: 'server-1',
     ServerName: 'Living Room',
-    Policy: { IsAdministrator: true }
+    Policy: { IsAdministrator: true, EnableSubtitleManagement: false }
   }
 }
 
@@ -75,7 +75,9 @@ function json(value: unknown, status = 200): Response {
   })
 }
 
-function harness(overrides: { authenticate?: () => Response } = {}): Harness {
+function harness(
+  overrides: { authenticate?: () => Response; mePolicy?: Record<string, unknown> } = {}
+): Harness {
   const state = { session: signedIn as StoredSession | null, userTag: 'tag-old' as string | null }
   const calls: { url: string; init?: RequestInit }[] = []
 
@@ -105,6 +107,7 @@ function harness(overrides: { authenticate?: () => Response } = {}): Harness {
             name: current.userName,
             serverName: current.serverName,
             isAdministrator: current.isAdministrator,
+            canManageSubtitles: current.canManageSubtitles,
             imageTag: current.imageTag ?? null
           }
         : null,
@@ -124,7 +127,7 @@ function harness(overrides: { authenticate?: () => Response } = {}): Harness {
         Id: 'u1',
         Name: 'Carlo',
         PrimaryImageTag: state.userTag,
-        Policy: { IsAdministrator: false }
+        Policy: overrides.mePolicy ?? { IsAdministrator: false }
       })
     }
     if (path === '/UserImage') {
@@ -186,6 +189,9 @@ describe('JellyfinClient accounts', () => {
     expect(state.session).toMatchObject({
       userId: 'u2',
       userName: 'Ada',
+      isAdministrator: true,
+      // The policy flag is off, but Jellyfin lets administrators manage subtitles.
+      canManageSubtitles: true,
       token: 'token-ada',
       deviceId: 'device-1',
       serverUrl
@@ -202,6 +208,23 @@ describe('JellyfinClient accounts', () => {
     const logout = calls.find((call) => call.url.endsWith('/Sessions/Logout'))
     expect(logout).toBeDefined()
     expect(headerOf(logout!)).toContain('Token="token-carlo"')
+  })
+
+  it('refreshes an administrator as able to manage subtitles when the policy flag is off', async () => {
+    const { client, state } = harness({
+      mePolicy: { IsAdministrator: true, EnableSubtitleManagement: false }
+    })
+
+    const status = await client.status()
+
+    expect(status.user).toMatchObject({ isAdministrator: true, canManageSubtitles: true })
+    expect(state.session).toMatchObject({ isAdministrator: true, canManageSubtitles: true })
+  })
+
+  it('shows an administrator as able to manage subtitles when the policy flag is off', () => {
+    expect(
+      userInfo({ ...signedIn, isAdministrator: true, canManageSubtitles: false })
+    ).toMatchObject({ isAdministrator: true, canManageSubtitles: true })
   })
 
   it('keeps the current account when the password is refused', async () => {
