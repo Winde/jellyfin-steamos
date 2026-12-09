@@ -44,6 +44,26 @@ local MENU_W = 486
 local MENU_PAD = 10.8
 local MENU_ROW = 47.6
 
+-- Online search modal, in the Web player's dialog proportions.
+local MODAL_W = 880
+local MODAL_MAX_H = 720
+local MODAL_PAD_X = 24
+local MODAL_PAD_Y = 22
+local MODAL_RADIUS = 20
+local MODAL_TITLE = 24
+local MODAL_SUB = 15
+local CHIP_H = 30
+local CHIP_GAP = 8
+local CHIP_PAD = 13
+local CHIP_FONT = 13.2
+local RESULT_H = 58
+local RESULT_GAP = 6
+local RESULT_PAD_X = 14
+local RESULT_PAD_Y = 11
+local RESULT_NAME = 16
+local RESULT_META = 12.4
+local MODAL_FOOTER = 12.4
+
 local C = {
     white   = "FFFFFF",
     muted   = "B3A198", -- #98A1B3
@@ -53,6 +73,8 @@ local C = {
     subtitle = "DED4CF", -- #CFD4DE
     accent  = "DCA400", -- #00A4DC, ASS is BGR
     warning = "20B0FF", -- #FFB020
+    error   = "A29AFF", -- #FF9AA2
+    line    = "3A2F2A", -- #2A2F3A
     black   = "000000",
     panel   = "150F0C", -- #0C0F15
 }
@@ -65,6 +87,7 @@ local paused = false
 local aid = "no"
 local sid = "no"
 local tracks = {}
+local subtitle_labels = {}
 local hdr_label = nil
 local volume = 100
 local volume_until = 0
@@ -76,6 +99,8 @@ local menu = nil -- { kind = "subs"|"audio"|"speed"|"online", entries = {...}, i
 local can_download = false
 local notice = nil -- { text = "...", expires = seconds }
 local online_id = 0
+local online_languages = {}
+local online_language = nil
 local scrub = nil -- { at = seconds } while the timeline marker is being moved
 local seek_hold = nil -- { dir, started, holding, since, anchor, base, target, resume }
 local seek_flash = nil -- { dir, delta, target, expires }
@@ -115,6 +140,24 @@ local function layout()
     L.menu_w = MENU_W * L.s
     L.menu_pad = MENU_PAD * L.s
     L.menu_row = MENU_ROW * L.s
+    L.modal_max_w = math.min(MODAL_W * L.s, L.w * 0.92)
+    L.modal_max_h = math.min(MODAL_MAX_H * L.s, L.h * 0.76)
+    L.modal_pad_x = MODAL_PAD_X * L.s
+    L.modal_pad_y = MODAL_PAD_Y * L.s
+    L.modal_radius = MODAL_RADIUS * L.s
+    L.modal_title = MODAL_TITLE * L.s
+    L.modal_sub = MODAL_SUB * L.s
+    L.chip_h = CHIP_H * L.s
+    L.chip_gap = CHIP_GAP * L.s
+    L.chip_pad = CHIP_PAD * L.s
+    L.chip_font = CHIP_FONT * L.s
+    L.result_h = RESULT_H * L.s
+    L.result_gap = RESULT_GAP * L.s
+    L.result_pad_x = RESULT_PAD_X * L.s
+    L.result_pad_y = RESULT_PAD_Y * L.s
+    L.result_name = RESULT_NAME * L.s
+    L.result_meta = RESULT_META * L.s
+    L.modal_footer = MODAL_FOOTER * L.s
     L.ctrl_y = L.h - L.bottom - L.btn_h
     L.bar_cy = L.ctrl_y - L.bar_cy
 end
@@ -159,6 +202,86 @@ local function trunc(s, n)
         end
     end
     return s
+end
+
+-- ASS has no text measurement, so approximate DejaVu Sans advance widths.
+-- Over-estimate rather than under-estimate: an over-long row wraps in libass
+-- and overlaps the next one. Multi-byte characters count as one em.
+local function glyph_width(ch, size)
+    local first = ch:byte(1)
+    if first and first >= 128 then return size end
+    if ch == " " then return size * 0.3 end
+    if ch == "m" or ch == "w" or ch == "M" or ch == "W" then return size * 0.85 end
+    if ch == "i" or ch == "l" or ch == "I" or ch == "j" or ch == "t" or ch == "f" then
+        return size * 0.3
+    end
+    if ch:match("%u") then return size * 0.7 end
+    if ch:match("%d") then return size * 0.64 end
+    if ch:match("[%.,:;'!|]") then return size * 0.28 end
+    if ch:match("[%(%)%[%]%-_/\\]") then return size * 0.4 end
+    return size * 0.58
+end
+
+local function text_width(s, size)
+    s = tostring(s or "")
+    local total, i = 0, 1
+    while i <= #s do
+        local first = s:byte(i)
+        local len = 1
+        if first >= 240 then len = 4
+        elseif first >= 224 then len = 3
+        elseif first >= 192 then len = 2 end
+        total = total + glyph_width(s:sub(i, i + len - 1), size)
+        i = i + len
+    end
+    return total
+end
+
+local function fit_text(s, max_width, size, bold)
+    s = tostring(s or "")
+    local factor = bold and 1.08 or 1
+    if text_width(s, size) * factor <= max_width then return s end
+    local limit = max_width - text_width("…", size) * factor
+    if limit <= 0 then return "…" end
+    local total, cut, i = 0, 0, 1
+    while i <= #s do
+        local first = s:byte(i)
+        local len = 1
+        if first >= 240 then len = 4
+        elseif first >= 224 then len = 3
+        elseif first >= 192 then len = 2 end
+        local w = glyph_width(s:sub(i, i + len - 1), size) * factor
+        if total + w > limit then break end
+        total = total + w
+        cut = i + len - 1
+        i = cut + 1
+    end
+    if cut < 1 then return "…" end
+    return s:sub(1, cut) .. "…"
+end
+
+local function wrap_text(s, max_width, size, max_lines)
+    s = tostring(s or ""):gsub("%s+", " ")
+    local lines, line, i = {}, "", 1
+    while i <= #s do
+        local space = s:find(" ", i, true)
+        local word = s:sub(i, (space or #s + 1) - 1)
+        local candidate = line == "" and word or (line .. " " .. word)
+        if line ~= "" and text_width(candidate, size) > max_width then
+            lines[#lines + 1] = line
+            if #lines == max_lines then
+                lines[max_lines] = fit_text(line .. " " .. s:sub(i), max_width, size)
+                return lines
+            end
+            line = ""
+        else
+            line = candidate
+            i = (space or #s) + 1
+        end
+    end
+    if line ~= "" then lines[#lines + 1] = line end
+    if #lines == 0 then lines[1] = "" end
+    return lines
 end
 
 local function fmt_time(t)
@@ -222,6 +345,12 @@ end
 
 local function track_desc(tr)
     if not tr then return nil end
+    if tr.type == "sub" then
+        local label = subtitle_labels[tostring(tr.id)]
+        if label and label ~= "" then return trunc(label, 70) end
+        local mpv_title = tostring(tr.title or "")
+        if mpv_title ~= "" then return trunc(mpv_title, 70) end
+    end
     local bits = {}
     local lang = tostring(tr.lang or "")
     if lang ~= "" and lang:lower() ~= "und" then bits[#bits + 1] = lang:upper() end
@@ -659,45 +788,6 @@ end
 -- The Electron main process owns the Jellyfin calls. These two user-data paths
 -- are the channel: the OSD writes a request, main writes a response.
 
-local function online_entries()
-    local entries = {}
-    if not menu then return entries end
-    local label = menu.language
-        and ("Language: " .. string.upper(menu.language))
-        or "Language: auto"
-    for _, language in ipairs(menu.languages or {}) do
-        if language.code == menu.language then
-            label = "Language: " .. (language.label or language.code)
-            break
-        end
-    end
-    entries[1] = {
-        label = label .. "  (change)",
-        value = "__language__",
-        disabled = menu.phase == "downloading"
-    }
-    if menu.phase == "loading" then
-        entries[#entries + 1] = { label = "Searching…", disabled = true }
-    elseif menu.phase == "downloading" then
-        entries[#entries + 1] = { label = "Downloading…", disabled = true }
-    elseif menu.phase == "error" then
-        entries[#entries + 1] = { label = menu.error or "Subtitle search failed", disabled = true }
-    elseif #(menu.results or {}) == 0 then
-        entries[#entries + 1] = { label = "No subtitles found", disabled = true }
-    else
-        for _, result in ipairs(menu.results) do
-            local meta = result.meta and (" · " .. result.meta) or ""
-            entries[#entries + 1] = {
-                label = trunc(result.name .. meta, 80),
-                value = "sub:" .. tostring(result.id),
-                subtitleId = result.id,
-                language = result.language or menu.language
-            }
-        end
-    end
-    return entries
-end
-
 local function send_online_request(kind, extra)
     if not menu or menu.kind ~= "online" then return end
     online_id = online_id + 1
@@ -709,43 +799,135 @@ local function send_online_request(kind, extra)
     pcall(mp.set_property_native, "user-data/jellyfin/request", request)
 end
 
-local function online_language_index()
-    local languages = menu and menu.languages or {}
-    for i, language in ipairs(languages) do
-        if language.code == menu.language then return i end
+local function online_language_index(languages, code)
+    for i, language in ipairs(languages or {}) do
+        if language.code == code then return i end
     end
     return 1
 end
 
-local function cycle_online_language()
-    if not menu or menu.kind ~= "online" then return end
+local function select_online_language(code)
+    if not menu or menu.kind ~= "online" or menu.phase == "downloading" then return end
+    menu.language = code
+    menu.lang_index = online_language_index(menu.languages, code)
+    menu.phase = "loading"
+    menu.results = {}
+    menu.error = nil
+    menu.area = "language"
+    menu.index = 1
+    menu.start = 1
+    online_language = code
+    render()
+    send_online_request("search", { language = code })
+end
+
+local function move_online_language(delta)
+    if not menu or menu.kind ~= "online" or menu.phase == "downloading" then return end
     local languages = menu.languages or {}
     if #languages == 0 then return end
-    local index = (online_language_index() % #languages) + 1
-    menu.language = languages[index].code
-    menu.phase = "loading"
-    menu.entries = online_entries()
-    menu.index = 1
+    menu.area = "language"
+    menu.lang_index = ((menu.lang_index - 1 + delta) % #languages) + 1
     render()
-    send_online_request("search", { language = menu.language })
+end
+
+local function select_online_focus()
+    if not menu or menu.kind ~= "online" or menu.phase == "downloading" then return end
+    if menu.area == "language" then
+        local language = (menu.languages or {})[menu.lang_index]
+        if language then select_online_language(language.code) end
+        return
+    end
+    local result = (menu.results or {})[menu.index]
+    if not result or result.id == nil then return end
+    menu.phase = "downloading"
+    menu.error = nil
+    render()
+    send_online_request("download", {
+        subtitleId = result.id,
+        language = result.language or menu.language
+    })
+end
+
+local function move_online_result(delta)
+    local n = #(menu.results or {})
+    if n == 0 then return end
+    menu.area = "results"
+    menu.index = ((menu.index - 1 + delta) % n) + 1
+end
+
+local function online_wheel(delta)
+    if not menu or menu.kind ~= "online" or menu.phase == "downloading" then return end
+    local n = #(menu.results or {})
+    if n == 0 then return end
+    local base
+    if menu.area == "results" then
+        base = menu.index
+    elseif delta > 0 then
+        base = 0
+    else
+        base = n + 1
+    end
+    menu.area = "results"
+    menu.index = math.max(1, math.min(n, base + delta))
+    render()
+end
+
+local function online_action(action)
+    if not menu or menu.kind ~= "online" then return end
+    if action == "focus" or action == "controls" then
+        menu = nil
+        show_controls()
+        return
+    end
+    if menu.phase == "downloading" then return end
+    if action == "accept" then
+        select_online_focus()
+    elseif action == "up" then
+        if menu.area == "results" then
+            if menu.index > 1 then
+                menu.index = menu.index - 1
+            else
+                menu.area = "language"
+                menu.lang_index = online_language_index(menu.languages, menu.language)
+            end
+        else
+            move_online_language(-1)
+        end
+        render()
+    elseif action == "down" then
+        if menu.area == "results" then
+            move_online_result(1)
+        elseif #(menu.results or {}) > 0 then
+            menu.area = "results"
+            menu.index = 1
+        else
+            move_online_language(1)
+        end
+        render()
+    elseif action == "left" then
+        move_online_language(-1)
+    elseif action == "right" then
+        move_online_language(1)
+    end
 end
 
 local function open_online_menu()
     menu = {
         kind = "online",
-        entries = {},
-        index = 1,
         phase = "loading",
-        language = nil,
-        languages = {},
-        results = {}
+        language = online_language,
+        languages = online_languages,
+        results = {},
+        area = "language",
+        index = 1,
+        start = 1,
+        lang_index = online_language_index(online_languages, online_language)
     }
-    menu.entries = online_entries()
     controls_visible = true
     set_sub_pos(SUB_POS_VISIBLE)
     cancel_hide()
     render()
-    send_online_request("search", nil)
+    send_online_request("search", menu.language and { language = menu.language } or nil)
 end
 
 local function show_notice(text)
@@ -808,6 +990,205 @@ local function draw_menu(out)
     end
 end
 
+local function online_language_label(code)
+    if not code then return nil end
+    for _, language in ipairs(menu and menu.languages or {}) do
+        if language.code == code then return language.label or code end
+    end
+    return string.upper(code)
+end
+
+local function online_layout()
+    local max_w = L.modal_max_w
+    local pad_x = L.modal_pad_x
+    local pad_y = L.modal_pad_y
+    local inner_w = max_w - pad_x * 2
+    local head_h = L.modal_title + 4 * L.s + L.modal_sub
+    local head_gap = 14 * L.s
+    local chips = {}
+    local x, y = 0, 0
+    for i, language in ipairs(menu.languages or {}) do
+        local label = language.label or language.code or "?"
+        local w = text_width(label, L.chip_font) + L.chip_pad * 2
+        if x > 0 and x + w > inner_w then
+            x = 0
+            y = y + L.chip_h + L.chip_gap
+        end
+        chips[i] = { x = x, y = y, w = w, h = L.chip_h }
+        x = x + w + L.chip_gap
+    end
+    local chips_h = #chips > 0 and (y + L.chip_h) or 0
+    local chips_gap = #chips > 0 and 14 * L.s or 0
+    local footer_h = L.modal_footer
+    local footer_gap = 12 * L.s
+    local fixed = pad_y * 2 + head_h + head_gap + chips_h + chips_gap + footer_gap + footer_h
+    local max_list = math.max(L.result_h, L.modal_max_h - fixed)
+    local n = #(menu.results or {})
+    local error_h = menu.error and (L.result_meta + 8 * L.s) or 0
+    local list_h
+    if menu.phase == "loading" or menu.phase == "error" or n == 0 then
+        list_h = math.min(max_list, 132 * L.s)
+    else
+        local content = n * L.result_h + math.max(0, n - 1) * L.result_gap + error_h
+        list_h = math.max(L.result_h, math.min(max_list, content))
+    end
+    local panel_h = fixed + list_h
+    if panel_h > L.modal_max_h then
+        list_h = math.max(L.result_h, L.modal_max_h - fixed)
+        panel_h = fixed + list_h
+    end
+    local panel_w = max_w
+    local px = (L.w - panel_w) / 2
+    local py = (L.h - panel_h) / 2
+    local chips_y = py + pad_y + head_h + head_gap
+    local list_y = chips_y + chips_h + chips_gap
+    local foot_y = py + panel_h - pad_y - footer_h
+    local rows = math.max(1, math.floor((list_h - error_h + L.result_gap) / (L.result_h + L.result_gap)))
+    local max_start = math.max(1, n - rows + 1)
+    local start = math.max(1, math.min(menu.start or 1, max_start))
+    if menu.index < start then start = menu.index end
+    if menu.index > start + rows - 1 then start = menu.index - rows + 1 end
+    start = math.max(1, math.min(start, max_start))
+    menu.start = start
+    return {
+        x = px,
+        y = py,
+        w = panel_w,
+        h = panel_h,
+        pad = pad_x,
+        pad_y = pad_y,
+        inner_w = inner_w,
+        chips = chips,
+        chips_y = chips_y,
+        list_y = list_y,
+        list_h = list_h,
+        foot_y = foot_y,
+        rows = rows,
+        start = start,
+        error_h = error_h
+    }
+end
+
+local function draw_online_modal(out)
+    local lay = online_layout()
+    local px, py, pw, ph = lay.x, lay.y, lay.w, lay.h
+    rect(out, 0, 0, L.w, L.h, C.black, a(0.72))
+    roundrect(out, px, py, pw, ph, L.modal_radius, C.panel, a(0.98))
+    roundrect_outline(out, px + 0.5 * L.s, py + 0.5 * L.s, pw - L.s, ph - L.s,
+        L.modal_radius - 0.5 * L.s, C.line, 1 * L.s)
+
+    text(out, "Download subtitles", px + lay.pad, py + lay.pad_y, 7, L.modal_title, C.fg, true)
+    local item_title = split_title(title)
+    text(out, esc(fit_text(item_title or "", lay.inner_w, L.modal_sub)), px + lay.pad,
+        py + lay.pad_y + L.modal_title + 4 * L.s, 7, L.modal_sub, C.muted)
+
+    local downloading = menu.phase == "downloading"
+    for i, chip in ipairs(lay.chips) do
+        local language = menu.languages[i]
+        local x, y = px + lay.pad + chip.x, lay.chips_y + chip.y
+        local focused = i == menu.lang_index and menu.area == "language" and not downloading
+        local active = language.code == menu.language
+        if focused then
+            roundrect(out, x, y, chip.w, chip.h, chip.h / 2, C.accent, a(0.2))
+            roundrect_outline(out, x, y, chip.w, chip.h, chip.h / 2, C.accent, 2.4 * L.s)
+        else
+            roundrect(out, x, y, chip.w, chip.h, chip.h / 2, C.white, a(0.05))
+            roundrect_outline(out, x, y, chip.w, chip.h, chip.h / 2,
+                active and C.accent or C.line, active and 1.4 * L.s or 1 * L.s)
+        end
+        local color = C.text
+        if active then color = C.accent end
+        if focused then color = C.white end
+        if downloading then color = C.muted end
+        text(out, esc(language.label or language.code), x + chip.w / 2, y + chip.h / 2 + 0.5,
+            5, L.chip_font, color, focused or active)
+    end
+
+    local list_x = px + lay.pad
+    local list_w = lay.inner_w
+    local content_y = lay.list_y
+    if menu.phase == "loading" then
+        local label = online_language_label(menu.language)
+        local message = label and ("Searching " .. label .. " subtitles…") or "Searching subtitles…"
+        text(out, esc(message), list_x + 8 * L.s, lay.list_y + 14 * L.s,
+            7, 14.5 * L.s, C.muted)
+    elseif menu.phase == "error" and #(menu.results or {}) == 0 then
+        local lines = wrap_text(menu.error or "Subtitle search failed",
+            list_w - 16 * L.s, 14.5 * L.s, 2)
+        for i, line in ipairs(lines) do
+            text(out, esc(line), list_x + 8 * L.s,
+                lay.list_y + 14 * L.s + (i - 1) * 19 * L.s, 7, 14.5 * L.s, C.error)
+        end
+    else
+        if menu.error then
+            text(out, esc(fit_text(menu.error, list_w - 16 * L.s, L.result_meta)),
+                list_x + 8 * L.s, content_y + 4 * L.s, 7, L.result_meta, C.error)
+            content_y = content_y + lay.error_h
+        end
+        local n = #(menu.results or {})
+        if n == 0 then
+            local label = online_language_label(menu.language)
+            local message = label
+                and ("No " .. label .. " subtitles found. Try another language, or check that a subtitle provider is installed on the server.")
+                or "No subtitles found. Try another language, or check that a subtitle provider is installed on the server."
+            local lines = wrap_text(message, list_w - 16 * L.s, 14 * L.s, 3)
+            for i, line in ipairs(lines) do
+                text(out, esc(line), list_x + 8 * L.s,
+                    lay.list_y + 14 * L.s + (i - 1) * 19 * L.s, 7, 14 * L.s, C.muted)
+            end
+        else
+            local row_w = list_w
+            if n > lay.rows then
+                local track_x = list_x + list_w - 5 * L.s
+                roundrect(out, track_x, lay.list_y, 3 * L.s, lay.list_h, 1.5 * L.s,
+                    C.white, a(0.14))
+                local thumb_h = math.max(24 * L.s, lay.list_h * lay.rows / n)
+                local max_start = math.max(1, n - lay.rows + 1)
+                local frac = max_start > 1 and (lay.start - 1) / (max_start - 1) or 0
+                roundrect(out, track_x, lay.list_y + (lay.list_h - thumb_h) * frac,
+                    3 * L.s, thumb_h, 1.5 * L.s, C.accent, a(0.5))
+                row_w = list_w - 10 * L.s
+            end
+            for r = 0, lay.rows - 1 do
+                local i = lay.start + r
+                local result = menu.results[i]
+                if result then
+                    local ry = content_y + r * (L.result_h + L.result_gap)
+                    local focused = i == menu.index and menu.area == "results" and not downloading
+                    if focused then
+                        roundrect(out, list_x, ry, row_w, L.result_h, 11 * L.s, C.accent, a(0.18))
+                        roundrect_outline(out, list_x + 0.6 * L.s, ry + 0.6 * L.s,
+                            row_w - 1.2 * L.s, L.result_h - 1.2 * L.s,
+                            10.4 * L.s, C.accent, 2.4 * L.s)
+                    else
+                        roundrect(out, list_x, ry, row_w, L.result_h, 11 * L.s, C.white, a(0.045))
+                    end
+                    local name_color = downloading and C.muted or C.text
+                    if focused then name_color = C.white end
+                    local text_w = row_w - L.result_pad_x * 2
+                    local name = fit_text(result.name or "", text_w, L.result_name, true)
+                    local meta = fit_text(result.meta or "", text_w, L.result_meta)
+                    text(out, esc(name), list_x + L.result_pad_x, ry + L.result_pad_y,
+                        7, L.result_name, name_color, true)
+                    text(out, esc(meta), list_x + L.result_pad_x,
+                        ry + L.result_pad_y + 22 * L.s, 7, L.result_meta, C.muted)
+                end
+            end
+        end
+    end
+
+    local hint
+    if downloading then
+        hint = "Downloading and adding the subtitle…"
+    elseif menu.area == "language" then
+        hint = "← → Language · A Search · ↓ Results · B Close"
+    else
+        hint = "← → Language · ↑ ↓ Results · A Download · B Close"
+    end
+    text(out, esc(hint), px + lay.pad, lay.foot_y, 7, L.modal_footer,
+        downloading and C.accent or C.muted)
+end
+
 local function draw_loading(out)
     rect(out, 0, 0, L.w, L.h, C.panel, 0)
     local cx, cy = L.w / 2, L.h / 2
@@ -854,7 +1235,13 @@ render = function()
             return
         end
         draw_base(out)
-        if menu then draw_menu(out) end
+        if menu then
+            if menu.kind == "online" then
+                draw_online_modal(out)
+            else
+                draw_menu(out)
+            end
+        end
     end
 
     local data = table.concat(out, "\n")
@@ -1158,21 +1545,6 @@ local function menu_select()
         open_online_menu()
         return
     end
-    if menu.kind == "online" then
-        if e.value == "__language__" then
-            cycle_online_language()
-        elseif e.subtitleId then
-            menu.phase = "downloading"
-            menu.entries = online_entries()
-            menu.index = 1
-            render()
-            send_online_request("download", {
-                subtitleId = e.subtitleId,
-                language = e.language or menu.language
-            })
-        end
-        return
-    end
     local kind = menu.kind
     menu = nil
     if kind == "subs" then
@@ -1238,11 +1610,49 @@ local function click_menu(x, y)
     return true
 end
 
+local function click_online_menu(x, y)
+    local lay = online_layout()
+    for i, chip in ipairs(lay.chips) do
+        local cx, cy = lay.x + lay.pad + chip.x, lay.chips_y + chip.y
+        if x >= cx and x <= cx + chip.w and y >= cy and y <= cy + chip.h then
+            if menu.phase ~= "downloading" then
+                menu.area = "language"
+                menu.lang_index = i
+                select_online_language(menu.languages[i].code)
+            end
+            return true
+        end
+    end
+    local content_y = lay.list_y + (menu.error and lay.error_h or 0)
+    local n = #(menu.results or {})
+    local row_w = lay.inner_w - (n > lay.rows and 10 * L.s or 0)
+    for r = 0, lay.rows - 1 do
+        local result = menu.results[lay.start + r]
+        if result then
+            local ry = content_y + r * (L.result_h + L.result_gap)
+            if y >= ry and y <= ry + L.result_h then
+                if x >= lay.x + lay.pad and x <= lay.x + lay.pad + row_w
+                    and menu.phase ~= "downloading" then
+                    menu.area = "results"
+                    menu.index = lay.start + r
+                    select_online_focus()
+                end
+                return true
+            end
+        end
+    end
+    return true
+end
+
 local function on_click()
     if state ~= "playing" then return end
     if scrub then exit_scrub(false) end
     local was_visible = controls_visible
     local x, y = virtual_mouse()
+    if menu and menu.kind == "online" then
+        if x then click_online_menu(x, y) end
+        return
+    end
     if menu and x and click_menu(x, y) then return end
     if was_visible and x then
         for _, b in ipairs(control_rects()) do
@@ -1290,6 +1700,13 @@ local function dispatch(action)
         return
     end
 
+    if action == "wheel_up" or action == "wheel_down" then
+        if menu and menu.kind == "online" then
+            online_wheel(action == "wheel_down" and 1 or -1)
+        end
+        return
+    end
+
     -- Same staging as the Web player: back closes a menu, then leaves the
     -- scrubber, then dismisses the visible controls, and only then stops.
     if action == "back" then
@@ -1307,7 +1724,9 @@ local function dispatch(action)
     end
 
     if menu then
-        if action == "up" or action == "left" then
+        if menu.kind == "online" then
+            online_action(action)
+        elseif action == "up" or action == "left" then
             menu_move(-1)
         elseif action == "down" or action == "right" then
             menu_move(1)
@@ -1462,21 +1881,16 @@ end)
 
 mp.observe_property("track-list", "native", function(_, value)
     tracks = value or {}
-    if menu then
-        if menu.kind == "online" then
-            menu.entries = online_entries()
-            menu.index = math.max(1, math.min(menu.index, #menu.entries))
-        else
-            local selected = menu.entries[menu.index]
-            local selected_value = selected and selected.value
-            menu.entries = build_entries(menu.kind)
-            menu.index = 1
-            if selected_value ~= nil then
-                for i, e in ipairs(menu.entries) do
-                    if e.value ~= nil and tostring(e.value) == tostring(selected_value) then
-                        menu.index = i
-                        break
-                    end
+    if menu and menu.kind ~= "online" then
+        local selected = menu.entries[menu.index]
+        local selected_value = selected and selected.value
+        menu.entries = build_entries(menu.kind)
+        menu.index = 1
+        if selected_value ~= nil then
+            for i, e in ipairs(menu.entries) do
+                if e.value ~= nil and tostring(e.value) == tostring(selected_value) then
+                    menu.index = i
+                    break
                 end
             end
         end
@@ -1488,6 +1902,7 @@ end)
 -- only notify observers once a user-data sub-path has been written.
 pcall(mp.set_property, "user-data/jellyfin/request", "")
 pcall(mp.set_property, "user-data/jellyfin/response", "")
+pcall(mp.set_property, "user-data/jellyfin/subtitle-labels", "")
 pcall(mp.set_property_native, "user-data/jellyfin/capability", { canDownload = false })
 
 mp.observe_property("user-data/jellyfin/capability", "string", function(_, value)
@@ -1506,31 +1921,74 @@ mp.observe_property("user-data/jellyfin/response", "string", function(_, value)
     if type(value) ~= "string" then return end
     local data = parse_user_data(value)
     if not data then return end
-    if not menu or menu.kind ~= "online" then
-        if data.kind == "downloaded" then
-            show_controls()
-            show_notice("Subtitles added: " .. tostring(data.label or ""))
-        end
+    if data.kind == "downloaded" then
+        if menu and menu.kind == "online" then menu = nil end
+        show_controls()
+        show_notice("Subtitles added: " .. tostring(data.label or ""))
         return
     end
+    if not menu or menu.kind ~= "online" then return end
     if data.id ~= menu.request_id then return end
     if data.kind == "results" then
         menu.language = data.language or menu.language
         menu.languages = data.languages or menu.languages
+        online_language = menu.language
+        online_languages = menu.languages
         menu.results = data.results or {}
         menu.phase = "results"
-        menu.entries = online_entries()
-        menu.index = #menu.results > 0 and 2 or 1
-        render()
-    elseif data.kind == "downloaded" then
-        menu = nil
-        show_controls()
-        show_notice("Subtitles added: " .. tostring(data.label or ""))
-    elseif data.kind == "error" then
-        menu.phase = "error"
-        menu.error = data.message or "Subtitle search failed"
-        menu.entries = online_entries()
+        menu.error = nil
+        menu.area = #menu.results > 0 and "results" or "language"
         menu.index = 1
+        menu.start = 1
+        menu.lang_index = online_language_index(menu.languages, menu.language)
+        render()
+    elseif data.kind == "error" then
+        local was_downloading = menu.phase == "downloading"
+        menu.error = data.message or "Subtitle search failed"
+        menu.language = data.language or menu.language
+        menu.languages = data.languages or menu.languages
+        online_language = menu.language
+        online_languages = menu.languages
+        menu.lang_index = online_language_index(menu.languages, menu.language)
+        if was_downloading and #(menu.results or {}) > 0 then
+            menu.phase = "results"
+            menu.area = "results"
+            if menu.index > #menu.results then menu.index = 1 end
+        else
+            menu.phase = "error"
+            menu.area = "language"
+            menu.results = {}
+            menu.index = 1
+            menu.start = 1
+        end
+        render()
+    end
+end)
+
+mp.observe_property("user-data/jellyfin/subtitle-labels", "string", function(_, value)
+    local data = value
+    if type(value) == "string" then data = parse_user_data(value) end
+    if type(data) ~= "table" then return end
+    local labels = {}
+    for _, entry in ipairs(data) do
+        if type(entry) == "table" and entry.id ~= nil and entry.label ~= nil then
+            labels[tostring(entry.id)] = tostring(entry.label)
+        end
+    end
+    subtitle_labels = labels
+    if menu and menu.kind == "subs" then
+        local selected = menu.entries[menu.index]
+        local selected_value = selected and selected.value
+        menu.entries = build_entries("subs")
+        menu.index = 1
+        if selected_value ~= nil then
+            for i, e in ipairs(menu.entries) do
+                if e.value ~= nil and tostring(e.value) == tostring(selected_value) then
+                    menu.index = i
+                    break
+                end
+            end
+        end
         render()
     end
 end)
@@ -1597,6 +2055,8 @@ local keymap = {
     { "[", "seek_back" }, { "]", "seek_fwd" },
     { "-", "vol_down" }, { "=", "vol_up" },
     { "MBTN_LEFT", "click" },
+    { "WHEEL_UP", "wheel_up" },
+    { "WHEEL_DOWN", "wheel_down" },
     { "GAMEPAD_ACTION_DOWN", "accept" },
     { "GAMEPAD_ACTION_RIGHT", "back" },
     { "GAMEPAD_DPAD_UP", "up" },

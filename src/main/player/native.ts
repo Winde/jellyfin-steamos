@@ -17,7 +17,12 @@ import type {
   SubtitleCapability,
   SubtitleTrack
 } from '@shared/types'
-import { COMMON_LANGUAGES, normalizeLanguageCode, normalizePlayerEngine } from '@shared/settings'
+import {
+  COMMON_LANGUAGES,
+  languageLabel,
+  normalizeLanguageCode,
+  normalizePlayerEngine
+} from '@shared/settings'
 import { MpvIpc, type MpvMessage } from './mpv-ipc'
 import {
   buildMpvArgs,
@@ -179,6 +184,8 @@ export class NativePlayer {
   private tracks: MpvTrack[] = []
   private audioTrackIds = new Map<number, number>()
   private subtitleTrackIds = new Map<number, number>()
+  /** mpv subtitle track id -> the label the Web menu shows for that stream. */
+  private subtitleLabels = new Map<number, string>()
   private loadWaiter: LoadWaiter | null = null
   /** Resolves once a dropped socket has been attributed to mpv's exit. */
   private closeSettled: Promise<void> | null = null
@@ -565,6 +572,7 @@ export class NativePlayer {
     // has never been written can be unavailable to some mpv builds.
     await ipc.command(['set_property', 'user-data/jellyfin/request', ''], 3000).catch(() => {})
     await ipc.command(['set_property', 'user-data/jellyfin/response', ''], 3000).catch(() => {})
+    await ipc.command(['set_property', 'user-data/jellyfin/subtitle-labels', []], 3000).catch(() => {})
     await ipc
       .command(['set_property', 'user-data/jellyfin/capability', { canDownload: false }], 3000)
       .catch(() => {})
@@ -582,6 +590,18 @@ export class NativePlayer {
     }
   }
 
+  private subtitleMenuLabel(track: SubtitleTrack): string {
+    return `${track.label}${track.isText ? '' : ' (burned in)'}`
+  }
+
+  private async publishSubtitleLabels(): Promise<void> {
+    if (!this.ipc) return
+    const labels = [...this.subtitleLabels.entries()].map(([id, label]) => ({ id, label }))
+    await this.ipc
+      .command(['set_property', 'user-data/jellyfin/subtitle-labels', labels], 3000)
+      .catch(() => {})
+  }
+
   private async applyTracks(): Promise<void> {
     const data = this.data
     const ipc = this.ipc
@@ -589,6 +609,7 @@ export class NativePlayer {
     let tracks = await this.trackList()
     this.audioTrackIds.clear()
     this.subtitleTrackIds.clear()
+    this.subtitleLabels.clear()
 
     for (const track of data.audioTracks) {
       const id = mpvIdForFfIndex(tracks, track.index, 'audio')
@@ -596,7 +617,10 @@ export class NativePlayer {
     }
     for (const track of data.subtitleTracks) {
       const id = mpvIdForFfIndex(tracks, track.index, 'sub')
-      if (id != null) this.subtitleTrackIds.set(track.index, id)
+      if (id != null) {
+        this.subtitleTrackIds.set(track.index, id)
+        this.subtitleLabels.set(id, this.subtitleMenuLabel(track))
+      }
     }
 
     // Embedded tracks already exist under their ff-index. Only add external
@@ -611,18 +635,30 @@ export class NativePlayer {
       }
       const before = new Set(tracks.map((track) => track.id))
       try {
-        const result = await ipc.command(['sub-add', url, 'cached'], 5000)
+        const args = ['sub-add', url, 'cached', subtitle.label]
+        if (subtitle.language) args.push(subtitle.language)
+        const result = await ipc.command(args, 5000)
         tracks = await this.trackList()
         const added =
           typeof result === 'number'
             ? result
             : tracks.find((track) => track.type === 'sub' && !before.has(track.id))?.id
-        if (typeof added === 'number') this.subtitleTrackIds.set(subtitle.index, added)
+        if (typeof added === 'number') {
+          this.subtitleTrackIds.set(subtitle.index, added)
+          this.subtitleLabels.set(added, this.subtitleMenuLabel(subtitle))
+        }
       } catch {
         this.log(`sub-add failed for stream ${subtitle.index}`)
       }
     }
+    for (const track of tracks) {
+      if (track.type !== 'sub' || typeof track.id !== 'number') continue
+      if (this.subtitleLabels.has(track.id)) continue
+      const match = data.subtitleTracks.find((subtitle) => subtitle.label === track.title)
+      if (match) this.subtitleLabels.set(track.id, this.subtitleMenuLabel(match))
+    }
     this.tracks = tracks
+    await this.publishSubtitleLabels()
 
     if (data.audioStreamIndex != null) {
       const id = this.audioTrackIds.get(data.audioStreamIndex)
@@ -749,12 +785,15 @@ export class NativePlayer {
   private async searchNativeSubtitles(id: number, language: string): Promise<void> {
     const data = this.data
     if (!data) return
+    const languages = this.subtitleLanguageChoices()
     try {
       const capability = await this.client.subtitleCapability()
       if (!capability.canManage) {
         this.sendSubtitleResponse({
           id,
           kind: 'error',
+          language,
+          languages,
           message: 'This account cannot download subtitles.'
         })
         return
@@ -763,6 +802,8 @@ export class NativePlayer {
         this.sendSubtitleResponse({
           id,
           kind: 'error',
+          language,
+          languages,
           message: 'No subtitle download provider is installed on the server.'
         })
         return
@@ -772,15 +813,18 @@ export class NativePlayer {
         id,
         kind: 'results',
         language,
-        languages: this.subtitleLanguageChoices(),
+        languages,
         results: results.map((result) => ({
           id: result.id,
           name: result.name,
           meta: [
             result.provider,
+            result.language ? languageLabel(result.language) : null,
             result.format?.toUpperCase() ?? null,
-            result.downloadCount != null ? `${result.downloadCount} downloads` : null,
-            result.isHashMatch ? 'exact match' : null
+            result.downloadCount != null
+              ? `${result.downloadCount.toLocaleString()} downloads`
+              : null,
+            result.isHashMatch ? 'Exact match' : null
           ]
             .filter(Boolean)
             .join(' · '),
@@ -788,7 +832,13 @@ export class NativePlayer {
         }))
       })
     } catch (error) {
-      this.sendSubtitleResponse({ id, kind: 'error', message: messageOf(error) })
+      this.sendSubtitleResponse({
+        id,
+        kind: 'error',
+        language,
+        languages,
+        message: messageOf(error)
+      })
     }
   }
 
@@ -851,6 +901,7 @@ export class NativePlayer {
           : tracks.find((entry) => entry.type === 'sub' && !before.has(entry.id))?.id
       if (typeof added !== 'number') return false
       this.subtitleTrackIds.set(track.index, added)
+      this.subtitleLabels.set(added, this.subtitleMenuLabel(track))
       this.selectedSubtitle = track.index
       if (this.data) {
         this.data = {
@@ -863,6 +914,7 @@ export class NativePlayer {
         }
       }
       await ipc.command(['set_property', 'sid', added], 3000).catch(() => {})
+      await this.publishSubtitleLabels()
       return true
     } catch (error) {
       this.log(`could not add downloaded subtitle: ${messageOf(error)}`)
@@ -1168,6 +1220,7 @@ export class NativePlayer {
     this.data = null
     this.audioTrackIds.clear()
     this.subtitleTrackIds.clear()
+    this.subtitleLabels.clear()
     this.clearProgress()
     // A window-prewarmed mpv keeps its (already minimized) window while idle.
     // Put it back explicitly in case a load unmapped it before the failure.

@@ -3,6 +3,7 @@ export interface MpvTrack {
   id?: number
   type?: 'video' | 'audio' | 'sub' | string
   'ff-index'?: number
+  title?: string
   external?: boolean
   'external-filename'?: string
   selected?: boolean

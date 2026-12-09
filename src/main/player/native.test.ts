@@ -835,6 +835,62 @@ describe('native subtitle channel', () => {
     )
     expect(response?.[2]).toMatchObject({ id: 8, kind: 'downloaded' })
   })
+
+  it('adds external subtitles with the Jellyfin label and publishes the menu mapping', async () => {
+    const { client } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    let trackLists = 0
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        if (args[0] === 'get_property' && args[1] === 'track-list') {
+          trackLists += 1
+          return trackLists === 1 ? [] : [{ id: 3, type: 'sub', 'ff-index': 9 }]
+        }
+        if (args[0] === 'sub-add') return 3
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      data: PlaybackData | null
+      ipc: typeof ipc | null
+      subtitleTrackIds: Map<number, number>
+      applyTracks(): Promise<void>
+    }
+    internals.data = {
+      ...playback,
+      subtitleTracks: [
+        {
+          index: 9,
+          label: 'German - SUBRIP - External',
+          language: 'ger',
+          codec: 'subrip',
+          isText: true,
+          deliveryUrl: '/Videos/item-1/Subtitles/0/0/Stream.subrip',
+          selected: true
+        }
+      ],
+      subtitleStreamIndex: 9
+    }
+    internals.ipc = ipc
+
+    await internals.applyTracks()
+
+    const subAdd = commands.find((args) => args[0] === 'sub-add')
+    expect(subAdd).toEqual([
+      'sub-add',
+      expect.stringContaining('Stream.subrip'),
+      'cached',
+      'German - SUBRIP - External',
+      'ger'
+    ])
+    const labels = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/subtitle-labels'
+    )
+    expect(labels?.[2]).toEqual([{ id: 3, label: 'German - SUBRIP - External' }])
+    expect(internals.subtitleTrackIds.get(9)).toBe(3)
+  })
 })
 
 describe('flatpak runtime files', () => {
