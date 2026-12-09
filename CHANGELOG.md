@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+- **Watch trailer** on a calendar release or an Upcoming release opens the
+  embedded YouTube player when a trailer exists.
+- The lookup asks the Jellyfin library first, then TMDb when the optional key is
+  set. A title with no trailer shows no action instead of an empty player.
+- In-library pages offer the same action, so a calendar card that opens a
+  series or episode keeps its trailer.
+
 ## 2.3.3
 
 - **Search online…** now appears in the native mpv subtitle menu. The player
