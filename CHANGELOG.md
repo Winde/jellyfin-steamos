@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.3
+
+- **Search online…** now appears in the native mpv subtitle menu. The player
+  sent permission and search data as JSON strings, which mpv handed back to the
+  OSD wrapped in quotes, so the OSD discarded it. Capability, requests and
+  results now cross the channel as native objects, with a fallback for the
+  quoted form.
+- Search, result selection and download work without restarting playback; the
+  new track is added and selected immediately.
+
 ## 2.3.2
 
 - **Search online…** now appears in the native mpv subtitle menu as soon as
