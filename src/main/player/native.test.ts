@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
-import type { PlaybackData, Settings } from '@shared/types'
+import type { PlaybackData, SessionInfo, Settings } from '@shared/types'
 import { defaultCalendarSettings } from '@shared/calendar'
 import { nativeStreamUrl } from '../jellyfin/profile'
 import {
@@ -73,16 +73,38 @@ const remoteSubtitle = {
   hearingImpaired: false
 }
 
+function sessionFor(isAdministrator: boolean, canManageSubtitles: boolean): SessionInfo {
+  return {
+    signedIn: true,
+    server: {
+      url: 'http://media.local:8096',
+      name: 'Living Room',
+      version: '12.1.0',
+      id: 'server-1'
+    },
+    user: {
+      id: 'u1',
+      name: 'Carlo',
+      serverName: 'Living Room',
+      isAdministrator,
+      canManageSubtitles
+    },
+    storage: 'keyring'
+  }
+}
+
 function fakeClient(data: PlaybackData | null): {
   client: NativePlayerClient
   playbackInfo: ReturnType<typeof vi.fn>
   stopPlayback: ReturnType<typeof vi.fn>
+  sessionInfo: ReturnType<typeof vi.fn>
   subtitleCapability: ReturnType<typeof vi.fn>
   searchRemoteSubtitles: ReturnType<typeof vi.fn>
   downloadRemoteSubtitle: ReturnType<typeof vi.fn>
 } {
   const playbackInfo = vi.fn(async () => data)
   const stopPlayback = vi.fn(async () => {})
+  const sessionInfo = vi.fn(() => sessionFor(true, true))
   const subtitleCapability = vi.fn(async () => ({
     canManage: true,
     providers: ['Open Subtitles']
@@ -103,6 +125,7 @@ function fakeClient(data: PlaybackData | null): {
   return {
     playbackInfo,
     stopPlayback,
+    sessionInfo,
     subtitleCapability,
     searchRemoteSubtitles,
     downloadRemoteSubtitle,
@@ -113,6 +136,7 @@ function fakeClient(data: PlaybackData | null): {
       startPlayback: vi.fn(async () => {}),
       reportProgress: vi.fn(async () => {}),
       stopPlayback,
+      sessionInfo,
       subtitleCapability,
       searchRemoteSubtitles,
       downloadRemoteSubtitle
@@ -404,7 +428,29 @@ describe('native player state', () => {
 })
 
 describe('native subtitle channel', () => {
-  it('publishes the cached capability to the OSD', async () => {
+  it('publishes the capability as start reaches the player, before the file loads', async () => {
+    const { client } = fakeClient(playback)
+    const publish = vi.fn(async () => {})
+    const ipc = { command: vi.fn(async () => null) }
+    const service = player(client, async () => command)
+    const internals = service as unknown as {
+      spawnMpv(): void
+      connectIpc(): Promise<typeof ipc>
+      waitForFileLoaded(): Promise<void>
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.spawnMpv = () => {}
+    internals.connectIpc = async () => ipc
+    internals.waitForFileLoaded = async () => {
+      throw new Error('stop for the test')
+    }
+    internals.publishSubtitleCapability = publish
+
+    await expect(service.start('item-1')).resolves.toMatchObject({ ok: false })
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('publishes the session answer, then the server providers', async () => {
     const { client, subtitleCapability } = fakeClient(playback)
     const service = player(client, async () => command)
     const commands: unknown[][] = []
@@ -423,18 +469,129 @@ describe('native subtitle channel', () => {
     await internals.publishSubtitleCapability()
 
     expect(subtitleCapability).toHaveBeenCalledTimes(1)
-    const capabilityCommand = commands.find(
+    const capabilityCommands = commands.filter(
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
     )
-    expect(capabilityCommand).toBeDefined()
-    expect(JSON.parse(String(capabilityCommand?.[2]))).toMatchObject({
+    expect(capabilityCommands).toHaveLength(2)
+    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
+      canDownload: true,
+      providers: null
+    })
+    expect(JSON.parse(String(capabilityCommands[1][2]))).toEqual({
+      canDownload: true,
+      providers: ['Open Subtitles']
+    })
+  })
+
+  it('publishes the session answer before a slow provider lookup resolves', async () => {
+    const { client, subtitleCapability } = fakeClient(playback)
+    let release!: (value: { canManage: boolean; providers: string[] | null }) => void
+    subtitleCapability.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve
+      })
+    )
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      ipc: typeof ipc | null
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.ipc = ipc
+    const capabilityCommands = (): unknown[][] =>
+      commands.filter(
+        (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+      )
+
+    const pending = internals.publishSubtitleCapability()
+    await vi.waitFor(() => expect(capabilityCommands()).toHaveLength(1))
+    expect(JSON.parse(String(capabilityCommands()[0][2]))).toEqual({
+      canDownload: true,
+      providers: null
+    })
+
+    release({ canManage: true, providers: ['Open Subtitles'] })
+    await pending
+    expect(capabilityCommands()).toHaveLength(2)
+    expect(JSON.parse(String(capabilityCommands()[1][2]))).toEqual({
+      canDownload: true,
+      providers: ['Open Subtitles']
+    })
+  })
+
+  it('keeps the session answer when the provider lookup rejects', async () => {
+    const { client, sessionInfo, subtitleCapability } = fakeClient(playback)
+    sessionInfo.mockReturnValue(sessionFor(false, true))
+    subtitleCapability.mockRejectedValueOnce(new Error('server unavailable'))
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      ipc: typeof ipc | null
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.ipc = ipc
+
+    await internals.publishSubtitleCapability()
+
+    const capabilityCommands = commands.filter(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+    )
+    expect(capabilityCommands).toHaveLength(1)
+    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
+      canDownload: true,
+      providers: null
+    })
+  })
+
+  it('still publishes the server answer after a failed session publish', async () => {
+    const { client } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    let capabilityWrites = 0
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        if (args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability') {
+          capabilityWrites += 1
+          if (capabilityWrites === 1) throw new Error('mpv IPC is closed.')
+        }
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      ipc: typeof ipc | null
+      publishSubtitleCapability(): Promise<void>
+    }
+    internals.ipc = ipc
+
+    await internals.publishSubtitleCapability()
+
+    const capabilityCommands = commands.filter(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+    )
+    expect(capabilityWrites).toBe(2)
+    expect(capabilityCommands).toHaveLength(1)
+    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
       canDownload: true,
       providers: ['Open Subtitles']
     })
   })
 
   it('publishes no search entry for an account that may not download', async () => {
-    const { client, subtitleCapability } = fakeClient(playback)
+    const { client, sessionInfo, subtitleCapability } = fakeClient(playback)
+    sessionInfo.mockReturnValue(sessionFor(false, false))
     subtitleCapability.mockResolvedValueOnce({ canManage: false, providers: null })
     const service = player(client, async () => command)
     const commands: unknown[][] = []
@@ -452,13 +609,16 @@ describe('native subtitle channel', () => {
 
     await internals.publishSubtitleCapability()
 
-    const capabilityCommand = commands.find(
+    const capabilityCommands = commands.filter(
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
     )
-    expect(JSON.parse(String(capabilityCommand?.[2]))).toMatchObject({
-      canDownload: false,
-      providers: null
-    })
+    expect(capabilityCommands).toHaveLength(2)
+    for (const command of capabilityCommands) {
+      expect(JSON.parse(String(command[2]))).toEqual({
+        canDownload: false,
+        providers: null
+      })
+    }
   })
 
   it('refuses a search request when the account may not download', async () => {

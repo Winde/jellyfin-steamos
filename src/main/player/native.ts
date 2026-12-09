@@ -11,6 +11,7 @@ import type {
   PlaybackOptions,
   ProgressReport,
   RemoteSubtitle,
+  SessionInfo,
   Settings,
   StopReport,
   SubtitleCapability,
@@ -35,6 +36,7 @@ export interface NativePlayerClient {
   startPlayback(report: ProgressReport): Promise<void>
   reportProgress(report: ProgressReport): Promise<void>
   stopPlayback(report: StopReport, options?: { refresh?: boolean; flush?: boolean }): Promise<void>
+  sessionInfo(): SessionInfo
   subtitleCapability(): Promise<SubtitleCapability>
   searchRemoteSubtitles(itemId: string, language: string): Promise<RemoteSubtitle[]>
   downloadRemoteSubtitle(
@@ -312,6 +314,9 @@ export class NativePlayer {
       await ipc.command(['set_property', 'force-media-title', this.mediaTitle(data)], 5000)
       await ipc.command(['set_property', 'pause', true], 5000)
       await this.observeProperties(ipc)
+      // The OSD needs an answer now, not after the server's provider lookup.
+      // The session is local; the detailed answer follows when it arrives.
+      void this.publishSubtitleCapability()
 
       const loaded = this.waitForFileLoaded(LOAD_TIMEOUT_MS)
       void loaded.catch(() => {})
@@ -354,9 +359,6 @@ export class NativePlayer {
       if (this.phase !== 'playing') throw new Error('Playback ended before it started.')
       this.log('playing')
       this.startProgress()
-      // The renderer asked at app init; main caches it, so this is usually a
-      // cache hit. It only tells the OSD whether to offer the search entry.
-      void this.publishSubtitleCapability()
       return { ok: true }
     } catch (error) {
       let reason = messageOf(error)
@@ -637,17 +639,49 @@ export class NativePlayer {
     }
   }
 
+  /**
+   * Tell the OSD whether the subtitle menu offers "Search online…". The
+   * session answer goes out first: the Web player falls back to the same
+   * signed-in flags, and the server's provider lookup can be slow or hang.
+   */
   private async publishSubtitleCapability(): Promise<void> {
-    if (!this.ipc) return
+    const user = this.client.sessionInfo().user
+    await this.publishCapability(
+      user?.isAdministrator === true || user?.canManageSubtitles === true,
+      null,
+      'session'
+    )
     const capability = await this.client.subtitleCapability().catch(() => null)
-    if (!capability || !this.ipc) return
-    const payload = JSON.stringify({
-      canDownload: capability.canManage,
-      providers: capability.providers
-    })
-    await this.ipc
-      .command(['set_property', 'user-data/jellyfin/capability', payload], 3000)
-      .catch(() => {})
+    if (!capability) {
+      this.log('capability lookup failed; keeping the session answer')
+      return
+    }
+    await this.publishCapability(capability.canManage, capability.providers, 'server')
+  }
+
+  private async publishCapability(
+    canDownload: boolean,
+    providers: string[] | null,
+    source: 'session' | 'server'
+  ): Promise<void> {
+    if (!this.ipc) return
+    this.log(
+      `capability ${source}: canDownload=${canDownload} providers=${
+        providers === null ? 'unknown' : JSON.stringify(providers)
+      }`
+    )
+    try {
+      await this.ipc.command(
+        [
+          'set_property',
+          'user-data/jellyfin/capability',
+          JSON.stringify({ canDownload, providers })
+        ],
+        3000
+      )
+    } catch (error) {
+      this.log(`capability publish failed (${source}): ${messageOf(error)}`)
+    }
   }
 
   private sendSubtitleResponse(payload: Record<string, unknown>): void {
