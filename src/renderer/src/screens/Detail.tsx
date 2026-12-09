@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Heart, HeartSolid } from 'iconoir-react'
-import type { Card, DeleteTarget, IdentifyTarget, ItemDetail as ItemDetailData } from '@shared/types'
+import type { Card, DeleteTarget, IdentifyTarget, ItemDetail as ItemDetailData, Trailer } from '@shared/types'
 import { useAsync } from '../lib/useAsync'
 import { focusFirst } from '../nav/focus'
+import { trailerQueryForDetail } from '../lib/trailer'
 import { Row } from '../components/Row'
 import { ScreenScroll } from '../components/ScreenScroll'
 import { Tile } from '../components/Tile'
@@ -26,6 +27,7 @@ interface DetailProps {
   onPlay: (itemId: string, startAtMs?: number) => void
   onFixMatch: (target: IdentifyTarget) => void
   onDelete: (target: DeleteTarget) => void
+  onTrailer: (trailer: Trailer, title: string) => void
   refreshKey?: number
   onDataChanged?: () => void
 }
@@ -38,6 +40,7 @@ export function Detail({
   onPlay,
   onFixMatch,
   onDelete,
+  onTrailer,
   refreshKey = 0,
   onDataChanged
 }: DetailProps): React.JSX.Element | null {
@@ -59,6 +62,7 @@ export function Detail({
   const [busy, setBusy] = useState<'favourite' | 'watched' | 'watching' | 'refresh' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [trailer, setTrailer] = useState<Trailer | null>(null)
   const placed = useRef(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -77,6 +81,24 @@ export function Detail({
       season.episodes.some((episode) => episode.id === data.playItemId)
     )
     if (index > 0) setSeasonIndex(index)
+  }, [data])
+
+  useEffect(() => {
+    setTrailer(null)
+    if (!data) return
+    const query = trailerQueryForDetail(data)
+    const api = window.jellyfin?.trailers
+    if (!query || !api) return
+    let cancelled = false
+    void api
+      .find(query)
+      .then((found) => {
+        if (!cancelled) setTrailer(found)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
   }, [data])
 
   useLayoutEffect(() => {
@@ -288,6 +310,17 @@ export function Detail({
                 onClick={() => play()}
               >
                 {resuming ? 'Resume' : 'Play'}
+              </button>
+            ) : null}
+            {trailer ? (
+              <button
+                type="button"
+                className={playItemId ? 'button button--ghost' : 'button button--primary'}
+                data-focus
+                tabIndex={-1}
+                onClick={() => onTrailer(trailer, data.title)}
+              >
+                Watch trailer
               </button>
             ) : null}
             {data.kind === 'episode' && data.series ? (

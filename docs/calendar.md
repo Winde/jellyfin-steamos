@@ -99,6 +99,13 @@ title as followed and puts its release on Home even when the shelf is set to
 card and the Home day card, and appear in Settings → Calendar → Interested
 titles with a Remove action.
 
+When a trailer exists, the details sheet and an in-library page show **Watch
+trailer**. It opens a dialog with the embedded YouTube player. The trailer is
+looked up when the sheet opens: the library's `RemoteTrailers` first (localized,
+and covering library titles), then TMDb's `/videos` endpoint when a key is
+configured. A title with neither has no trailer action, so a missing trailer is
+never a broken button.
+
 ## 3. Sources
 
 ### 3.1 Jellyfin library (always on)
@@ -119,6 +126,10 @@ unaired episode is known at all.
 
 `calendarSeriesProviders()` reads up to 2,000 visible series with
 `ProviderIds.Tmdb/Tvdb/Imdb`. Those ids matche external premieres to the library.
+
+The same items can carry `RemoteTrailers`. The trailer lookup reads that field
+for the episode or its series and accepts only YouTube links, so servers whose
+metadata providers already attached a trailer need no external key.
 
 ### 3.2 TVmaze (default, no key)
 
@@ -178,6 +189,17 @@ TMDb's type 4 is the first legal at-home date, which can be rental, purchase or
 streaming; it is not the later "included with Netflix" date. TMDb does not
 publish a reliable future service for that date. Without a key, the Movies view
 is empty and the source row is Off.
+
+The optional key also resolves YouTube trailers for titles outside the library:
+
+```
+GET https://api.themoviedb.org/3/movie/<id>/videos
+GET https://api.themoviedb.org/3/tv/<id>/videos
+```
+
+An official YouTube trailer wins over a teaser and an unofficial trailer; other
+sites and video types are ignored. The lookup runs only when a trailer action is
+needed and is cached in memory for 30 minutes.
 
 ## 4. Matching and deduplication
 
@@ -269,7 +291,8 @@ the card is about its digital release, not about ownership.
   therefore never leave it empty on a day the card showed.
 - Every release in the day sheet opens the same **details sheet** inside it,
   whether it is a virtual library episode or a title from an external source.
-  The first click never closes the day sheet. From the details sheet:
+  The first click never closes the day sheet. When the title has a trailer, the
+  details sheet also offers **Watch trailer** (see §2). From the details sheet:
   **Open episode** / **Open series** opens the library page, and **Open in
   calendar** opens that month and day; either closes the day sheet and
   navigates. **Close** returns to the day list. This keeps the dialog depth the
@@ -348,6 +371,10 @@ interface JellyfinApi {
     setTmdbKey(key: string | null): Promise<SourceStatus>
     hasTmdbKey(): Promise<boolean>
   }
+  trailers: {
+    /** YouTube trailer for a calendar release or a library item, or null. */
+    find(query: TrailerQuery): Promise<Trailer | null>
+  }
 }
 ```
 
@@ -355,7 +382,8 @@ interface JellyfinApi {
 `calendar:feed`, `calendar:digest`, `calendar:digestPage`, `calendar:day`,
 `calendar:sources`, `calendar:networks`, `calendar:hidden`, `calendar:hide`,
 `calendar:unhide`, `calendar:interest`, `calendar:setInterest`,
-`calendar:clearCache`, `calendar:setTmdbKey`, `calendar:hasTmdbKey`.
+`calendar:clearCache`, `calendar:setTmdbKey`, `calendar:hasTmdbKey` and
+`trailers:find`.
 
 ### Files
 
@@ -365,6 +393,7 @@ interface JellyfinApi {
 | Library mapping, IDs | `src/main/calendar/library.ts` |
 | TVmaze premieres | `src/main/calendar/tvmaze.ts` |
 | Optional TMDb premieres and movie digital dates | `src/main/calendar/tmdb.ts` |
+| Trailer lookup and YouTube link parsing | `src/main/trailers.ts` |
 | Identity merge and field precedence | `src/main/calendar/merge.ts` |
 | One card per show per day | `src/main/calendar/group.ts` |
 | Per-month cache, hidden list | `src/main/calendar/{cache,hidden,interest}.ts` |
@@ -402,6 +431,10 @@ interface JellyfinApi {
 - **Anime absolute numbering is not mixed with TV season/episode.** Anime is out
   of scope for this calendar for now.
 - **No request action** until the Seerr provider ships.
+- **Trailers are library or TMDb only.** The client does not scrape YouTube
+  search: a title outside the library needs the optional TMDb key, and a library
+  title needs `RemoteTrailers` from the server's metadata providers. When neither
+  has one, the trailer action is simply absent. Only YouTube is embedded.
 - **Month paging** is limited to −3/+12 from the current month.
 - **Attribution.** TVmaze data is CC BY-SA and must be credited; TMDb requires
   its own notice. Both are shown in About and listed here.
@@ -422,6 +455,8 @@ interface JellyfinApi {
   Home while the shelf stays "My shows only", the Home day sheet matching its
   card, and a film on its first digital date with theatrical-only and re-release
   dates dropped.
+- `src/main/trailers.test.ts` — YouTube link forms, library-first lookup, the
+  series fallback for an episode, TMDb ranking and auth, and the no-key answer.
 - `src/renderer/src/calendar/DayStripRow.test.tsx` — skeleton cards while a
   batch loads, focus-near-the-end prefetch, empty-window skipping, and the focus
   handoff from a loading card to the first new day.
@@ -431,8 +466,8 @@ interface JellyfinApi {
   day card, the calendar action, focus landing on the first release, and the
   empty state.
 - `src/renderer/src/calendar/EventSheet.test.tsx` — the same details step for a
-  library series, a virtual episode and an external title, and each navigation
-  action.
+  library series, a virtual episode and an external title, each navigation
+  action, and the trailer action that appears only when a lookup found one.
 - `src/renderer/src/screens/Calendar.test.tsx` — current month fetch, one card
   per show, a Home day kept selected when this view has no release on it, New
   series refetch, Movies tab and film sheet, bumper month paging, pager/menu
@@ -443,3 +478,6 @@ interface JellyfinApi {
 - Premiere data from [TVmaze](https://www.tvmaze.com/) is used under CC BY-SA.
 - Optional series and movie data from TMDb: this product uses the TMDb API but
   is not endorsed or certified by TMDb.
+- Trailers are played by the embedded YouTube player
+  (`youtube-nocookie.com`); trailer availability and metadata come from the
+  Jellyfin library or TMDb, never from YouTube search.

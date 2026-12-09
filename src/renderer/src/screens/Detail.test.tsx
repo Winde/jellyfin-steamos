@@ -48,6 +48,7 @@ function mount(canDelete: boolean): { onDelete: ReturnType<typeof vi.fn> } {
       onPlay={vi.fn()}
       onFixMatch={vi.fn()}
       onDelete={onDelete}
+      onTrailer={vi.fn()}
     />
   )
   return { onDelete }
@@ -80,5 +81,42 @@ describe('Detail delete action', () => {
 
     await screen.findByTestId('play')
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
+  it('offers a trailer when the lookup finds one', async () => {
+    const find = vi.fn().mockResolvedValue({
+      youtubeId: 'dQw4w9WgXcQ',
+      title: 'Official trailer',
+      source: 'tmdb'
+    })
+    window.jellyfin = {
+      catalog: { item: vi.fn(async () => movie(true)) },
+      trailers: { find }
+    } as unknown as JellyfinApi
+    const onTrailer = vi.fn()
+    render(
+      <Detail
+        itemId="movie-1"
+        onOpen={vi.fn()}
+        onOpenSeries={vi.fn()}
+        onPlay={vi.fn()}
+        onFixMatch={vi.fn()}
+        onDelete={vi.fn()}
+        onTrailer={onTrailer}
+      />
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch trailer' }))
+    expect(find).toHaveBeenCalledWith({
+      title: 'First Light',
+      kind: 'movie',
+      tmdbId: null,
+      itemId: 'movie-1',
+      seriesId: null
+    })
+    expect(onTrailer).toHaveBeenCalledWith(
+      { youtubeId: 'dQw4w9WgXcQ', title: 'Official trailer', source: 'tmdb' },
+      'First Light'
+    )
   })
 })

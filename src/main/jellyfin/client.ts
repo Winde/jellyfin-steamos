@@ -750,6 +750,34 @@ export class JellyfinClient {
       }))
   }
 
+  /** Trailer links the server holds for one item; empty when it has none. */
+  async remoteTrailers(itemId: string): Promise<{ url: string; name?: string }[]> {
+    const session = this.requireSession()
+    try {
+      const item = await this.request<BaseItem>(
+        session.serverUrl,
+        `/Items/${encodeURIComponent(itemId)}${query({
+          userId: session.userId,
+          fields: 'RemoteTrailers',
+          enableUserData: false,
+          enableImages: false
+        })}`,
+        { token: session.token }
+      )
+      return (item.RemoteTrailers ?? [])
+        .filter((trailer): trailer is { Url: string; Name?: string } =>
+          Boolean(trailer.Url)
+        )
+        .map((trailer) => ({
+          url: trailer.Url,
+          ...(trailer.Name ? { name: trailer.Name } : {})
+        }))
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return []
+      throw error
+    }
+  }
+
   async cachedHome(): Promise<HomeData | null> {
     const session = this.options.session.read()
     if (!session) return null

@@ -3218,6 +3218,70 @@ button {
   border-radius: 4px;
 }
 
+/* YouTube trailer player opened from a calendar release or a detail page. */
+
+.dialog-backdrop--trailer {
+  z-index: 70;
+  background: rgba(2, 4, 8, 0.82);
+}
+
+.dialog--trailer {
+  width: min(1040px, 94vw);
+  max-height: 92vh;
+  padding: 20px 22px 16px;
+}
+
+.trailer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.trailer__heading {
+  min-width: 0;
+}
+
+.trailer__eyebrow {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.trailer__title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trailer__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
+}
+
+.trailer__frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.trailer__source {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
 /* External title sheet */
 
 .dialog--event {

@@ -85,6 +85,8 @@ export interface BaseItem {
   MediaStreams?: MediaStream[]
   People?: { Id?: string; Name?: string; Role?: string; Type?: string; PrimaryImageTag?: string }[]
   ProviderIds?: Record<string, string>
+  /** Trailer links the server's metadata providers attached to the item. */
+  RemoteTrailers?: { Url?: string; Name?: string }[]
   IsFolder?: boolean
   LocationType?: string
   /** The current account may delete this item and its files. */

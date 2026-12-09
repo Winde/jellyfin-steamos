@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CalendarEvent } from '@shared/calendar'
+import type { Trailer } from '@shared/types'
 import { focusWithin } from '../nav/focus'
+import { trailerQueryForEvent } from '../lib/trailer'
 import { dayLabel, statusText } from './dates'
 
 /**
@@ -15,7 +17,8 @@ export function EventSheet({
   onOpen,
   onOpenCalendar,
   onHide,
-  onInterest
+  onInterest,
+  onTrailer
 }: {
   event: CalendarEvent
   onClose: () => void
@@ -23,13 +26,30 @@ export function EventSheet({
   onOpenCalendar: (event: CalendarEvent) => void
   onHide: (event: CalendarEvent) => void
   onInterest: (event: CalendarEvent, on: boolean) => void
+  onTrailer: (trailer: Trailer, title: string) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [interested, setInterested] = useState(event.interested ?? false)
+  const [trailer, setTrailer] = useState<Trailer | null>(null)
   const inLibrary = Boolean(event.seriesId || event.itemId)
   useEffect(() => {
     setInterested(event.interested ?? false)
   }, [event.id, event.interested])
+  useEffect(() => {
+    let cancelled = false
+    setTrailer(null)
+    const api = window.jellyfin?.trailers
+    if (!api) return
+    void api
+      .find(trailerQueryForEvent(event))
+      .then((found) => {
+        if (!cancelled) setTrailer(found)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [event])
   useLayoutEffect(() => {
     if (ref.current) focusWithin(ref.current)
   }, [])
@@ -69,6 +89,17 @@ export function EventSheet({
                   : 'This title is not in the library, so there is nothing to play yet. Add it to Upcoming to follow its releases on Home.'}
             </p>
             <div className="dialog__actions" data-focus-row>
+              {trailer ? (
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  data-focus
+                  tabIndex={-1}
+                  onClick={() => onTrailer(trailer, event.title)}
+                >
+                  Watch trailer
+                </button>
+              ) : null}
               {inLibrary ? (
                 <button
                   type="button"

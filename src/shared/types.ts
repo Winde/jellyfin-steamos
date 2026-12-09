@@ -166,6 +166,31 @@ export interface SearchData {
   collections: Card[]
 }
 
+/** What kind of title a trailer lookup is for. */
+export type TrailerKind = 'movie' | 'series' | 'episode'
+
+/**
+ * A trailer found for one title. Only YouTube is supported because the player
+ * is the embedded YouTube one; `source` says which lookup found it.
+ */
+export interface Trailer {
+  youtubeId: string
+  title: string | null
+  source: 'tmdb' | 'jellyfin'
+}
+
+/** Everything the main process needs to look a trailer up without the token. */
+export interface TrailerQuery {
+  title: string
+  kind: TrailerKind
+  /** TMDb's numeric id, when a source or the library knows it. */
+  tmdbId?: string | null
+  /** The playable episode or movie item, when it is in the library. */
+  itemId?: string | null
+  /** The series an episode belongs to, so its trailer can stand in. */
+  seriesId?: string | null
+}
+
 /** The kinds Jellyfin can identify against a metadata provider. */
 export type IdentifyKind = 'movie' | 'series'
 
@@ -630,6 +655,14 @@ export interface JellyfinApi {
     /** Store (or clear, with null) the TMDb key for premieres. */
     setTmdbKey(key: string | null): Promise<SourceStatus>
     hasTmdbKey(): Promise<boolean>
+  }
+  trailers: {
+    /**
+     * A YouTube trailer for a library item or an external title, or null when
+     * none exists. Reads the library's remote trailers first, then TMDb when a
+     * key is configured.
+     */
+    find(query: TrailerQuery): Promise<Trailer | null>
   }
   playback: {
     open(itemId: string, options?: PlaybackOptions): Promise<PlaybackData | null>

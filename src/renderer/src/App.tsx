@@ -9,6 +9,7 @@ import type {
   SessionInfo,
   Settings,
   SubtitleCapability,
+  Trailer,
   UpdateInfo
 } from '@shared/types'
 import { useInput, type Action } from './input/useInput'
@@ -18,6 +19,7 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import { IdentifyDialog } from './components/IdentifyDialog'
 import { UserSwitcherDialog } from './components/UserSwitcherDialog'
 import { LicencesDialog } from './components/LicencesDialog'
+import { TrailerDialog } from './components/TrailerDialog'
 import { UpdateDialog, type UpdatePrompt } from './components/UpdateDialog'
 import { DelayedSpinner } from './components/ui'
 import { cleanError, errorMessage } from './lib/errors'
@@ -107,6 +109,7 @@ export default function App(): React.JSX.Element {
   const [identify, setIdentify] = useState<IdentifyTarget | null>(null)
   const [calendarDay, setCalendarDay] = useState<string | null>(null)
   const [calendarEvent, setCalendarEvent] = useState<CalendarEvent | null>(null)
+  const [trailerShow, setTrailerShow] = useState<{ trailer: Trailer; title: string } | null>(null)
   const [calendarPage, setCalendarPage] = useState<{ delta: number; id: number } | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   const [knownUpdate, setKnownUpdate] = useState<UpdateInfo | null>(null)
@@ -126,6 +129,7 @@ export default function App(): React.JSX.Element {
   const identifyReturn = useRef<HTMLElement | null>(null)
   const calendarDayReturn = useRef<HTMLElement | null>(null)
   const calendarEventReturn = useRef<HTMLElement | null>(null)
+  const trailerReturn = useRef<HTMLElement | null>(null)
   const calendarPageId = useRef(0)
   const licencesReturn = useRef<HTMLElement | null>(null)
   const updateReturn = useRef<HTMLElement | null>(null)
@@ -370,6 +374,18 @@ export default function App(): React.JSX.Element {
   const closeCalendarEvent = useCallback(() => {
     setCalendarEvent(null)
     const previous = calendarEventReturn.current
+    if (previous?.isConnected) setFocused(previous)
+    else focusFirst()
+  }, [])
+
+  const openTrailer = useCallback((trailer: Trailer, title: string) => {
+    trailerReturn.current = getFocused()
+    setTrailerShow({ trailer, title })
+  }, [])
+
+  const closeTrailer = useCallback(() => {
+    setTrailerShow(null)
+    const previous = trailerReturn.current
     if (previous?.isConnected) setFocused(previous)
     else focusFirst()
   }, [])
@@ -782,6 +798,14 @@ export default function App(): React.JSX.Element {
       if (action === 'accept' || action === 'back' || action === 'escape') closeLicences()
       return
     }
+    if (trailerShow) {
+      if (action === 'accept') {
+        ;(document.activeElement as HTMLElement | null)?.click()
+        return
+      }
+      if (action === 'back' || action === 'escape') closeTrailer()
+      return
+    }
     if (calendarEvent) {
       if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
         // The event sheet can sit on top of the day sheet; its own dialog is
@@ -1122,6 +1146,7 @@ export default function App(): React.JSX.Element {
             onPlay={play}
             onFixMatch={openIdentify}
             onDelete={openDelete}
+            onTrailer={openTrailer}
             refreshKey={refreshKey}
             onDataChanged={() => setRefreshKey((key) => key + 1)}
           />
@@ -1246,6 +1271,15 @@ export default function App(): React.JSX.Element {
           onOpenCalendar={openEventCalendar}
           onHide={(event) => void hideCalendarShow(event)}
           onInterest={(event, on) => void toggleCalendarInterest(event, on)}
+          onTrailer={openTrailer}
+        />
+      ) : null}
+
+      {trailerShow ? (
+        <TrailerDialog
+          title={trailerShow.title}
+          trailer={trailerShow.trailer}
+          onClose={closeTrailer}
         />
       ) : null}
 

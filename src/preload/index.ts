@@ -86,6 +86,9 @@ const api: JellyfinApi = {
     setTmdbKey: (key) => ipcRenderer.invoke('calendar:setTmdbKey', key),
     hasTmdbKey: () => ipcRenderer.invoke('calendar:hasTmdbKey')
   },
+  trailers: {
+    find: (query) => ipcRenderer.invoke('trailers:find', query)
+  },
   playback: {
     open: (itemId, options?: PlaybackOptions) => ipcRenderer.invoke('playback:open', itemId, options),
     start: (report: ProgressReport) => ipcRenderer.invoke('playback:start', report),

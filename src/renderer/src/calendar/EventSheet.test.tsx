@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarEvent } from '@shared/calendar'
+import type { JellyfinApi } from '@shared/types'
 import { setFocused } from '../nav/focus'
 import { EventSheet } from './EventSheet'
 
@@ -26,12 +27,14 @@ function mount(value: CalendarEvent): {
   onClose: ReturnType<typeof vi.fn>
   onHide: ReturnType<typeof vi.fn>
   onInterest: ReturnType<typeof vi.fn>
+  onTrailer: ReturnType<typeof vi.fn>
 } {
   const onOpen = vi.fn()
   const onOpenCalendar = vi.fn()
   const onClose = vi.fn()
   const onHide = vi.fn()
   const onInterest = vi.fn()
+  const onTrailer = vi.fn()
   render(
     <EventSheet
       event={value}
@@ -40,9 +43,10 @@ function mount(value: CalendarEvent): {
       onClose={onClose}
       onHide={onHide}
       onInterest={onInterest}
+      onTrailer={onTrailer}
     />
   )
-  return { onOpen, onOpenCalendar, onClose, onHide, onInterest }
+  return { onOpen, onOpenCalendar, onClose, onHide, onInterest, onTrailer }
 }
 
 beforeEach(() => {
@@ -95,5 +99,39 @@ describe('calendar release details', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open in calendar' }))
     expect(onOpenCalendar).toHaveBeenCalledWith(value)
+  })
+
+  it('offers a trailer only when one was found', async () => {
+    const find = vi.fn().mockResolvedValue({
+      youtubeId: 'dQw4w9WgXcQ',
+      title: 'Ashfall trailer',
+      source: 'tmdb'
+    })
+    window.jellyfin = { trailers: { find } } as unknown as JellyfinApi
+    const value = event({ ids: { tmdb: '9001' } })
+    const { onTrailer } = mount(value)
+
+    const button = await screen.findByRole('button', { name: 'Watch trailer' })
+    expect(find).toHaveBeenCalledWith({
+      title: 'Ashfall',
+      kind: 'series',
+      tmdbId: '9001',
+      itemId: null,
+      seriesId: null
+    })
+    fireEvent.click(button)
+    expect(onTrailer).toHaveBeenCalledWith(
+      { youtubeId: 'dQw4w9WgXcQ', title: 'Ashfall trailer', source: 'tmdb' },
+      'Ashfall'
+    )
+  })
+
+  it('shows no trailer action when the lookup finds none', async () => {
+    const find = vi.fn().mockResolvedValue(null)
+    window.jellyfin = { trailers: { find } } as unknown as JellyfinApi
+    mount(event())
+
+    await waitFor(() => expect(find).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Watch trailer' })).toBeNull()
   })
 })

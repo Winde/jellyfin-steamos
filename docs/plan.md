@@ -18,7 +18,8 @@ The first release covers the parts a household actually uses on a TV:
 - a left navigation rail over a row-based home screen, exactly like `beacon-linux`.
 
 Out of scope for v1: Live TV/DVR, music, books, photos, SyncPlay, downloads,
-remote control of other sessions, trailers, and HDR-specific colour tuning. They
+remote control of other sessions, trailers outside the calendar's YouTube
+lookup, and HDR-specific colour tuning. They
 are good v2/v3 candidates and the data layer is not designed to block them.
 
 The reference UX is `beacon-linux`: a permanent icon rail on the left, screens

@@ -11,7 +11,8 @@ import type {
   RemoteMatch,
   Settings,
   StoppedKind,
-  StopReport
+  StopReport,
+  TrailerQuery
 } from '@shared/types'
 import { HomeStore, PageStore } from './cache'
 import { registerBackupIpc } from './backup-ipc'
@@ -28,6 +29,7 @@ import { normalizePrewarmMode, NativePlayer } from './player/native'
 import { SecretStore } from './secrets'
 import { SessionStore } from './session'
 import { SettingsStore } from './settings'
+import { TrailerService } from './trailers'
 import { HOME_ROW_LABELS } from '@shared/settings'
 import { currentAppImage, relaunchArgs, Updater } from './updates'
 import { WatchingStore } from './watching'
@@ -78,6 +80,13 @@ export const calendar = new CalendarService({
     }
   },
   log: (message) => console.warn(`[calendar] ${message}`)
+})
+
+export const trailers = new TrailerService({
+  library: client,
+  secrets: secretStore,
+  fetchImpl: (input, init) => net.fetch(input, init),
+  log: (message) => console.warn(`[trailers] ${message}`)
 })
 
 // Home draws the day strip from the calendar cache. The provider is optional
@@ -297,6 +306,7 @@ export function registerIpc(): void {
     events.stop()
     await client.signOut()
     calendar.clearCache()
+    trailers.clear()
   })
   ipcMain.handle('auth:servers', () => client.servers())
   ipcMain.handle('auth:addServer', (_event, serverUrl: string) => client.publicInfo(serverUrl))
@@ -370,9 +380,13 @@ export function registerIpc(): void {
   ipcMain.handle('calendar:setInterest', (_event, entry: CalendarInterest, on: boolean) =>
     calendar.setInterest(entry, on)
   )
-  ipcMain.handle('calendar:clearCache', () => calendar.clearCache())
+  ipcMain.handle('calendar:clearCache', () => {
+    calendar.clearCache()
+    trailers.clear()
+  })
   ipcMain.handle('calendar:setTmdbKey', (_event, key: string | null) => calendar.setTmdbKey(key))
   ipcMain.handle('calendar:hasTmdbKey', () => calendar.hasTmdbKey())
+  ipcMain.handle('trailers:find', (_event, query: TrailerQuery) => trailers.find(query))
 
   ipcMain.handle('playback:open', (_event, itemId: string, options?: PlaybackOptions) =>
     client.playbackInfo(itemId, options)
