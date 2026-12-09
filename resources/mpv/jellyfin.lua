@@ -7,6 +7,15 @@
 
 local utils = require 'mp.utils'
 
+-- main writes capability and response as native objects, which the "string"
+-- observer receives as JSON text. Some mpv builds hand back that text still
+-- quoted; parse once more so either shape reaches the table guard below.
+local function parse_user_data(value)
+    local data = utils.parse_json(value)
+    if type(data) == "string" then data = utils.parse_json(data) end
+    return type(data) == "table" and data or nil
+end
+
 local HIDE_DELAY = 4
 local LOAD_TIMEOUT = 20
 local VOLUME_FLASH = 1.7
@@ -697,7 +706,7 @@ local function send_online_request(kind, extra)
     if extra then
         for key, value in pairs(extra) do request[key] = value end
     end
-    pcall(mp.set_property, "user-data/jellyfin/request", utils.format_json(request))
+    pcall(mp.set_property_native, "user-data/jellyfin/request", request)
 end
 
 local function online_language_index()
@@ -1479,12 +1488,12 @@ end)
 -- only notify observers once a user-data sub-path has been written.
 pcall(mp.set_property, "user-data/jellyfin/request", "")
 pcall(mp.set_property, "user-data/jellyfin/response", "")
-pcall(mp.set_property, "user-data/jellyfin/capability", '{"canDownload":false}')
+pcall(mp.set_property_native, "user-data/jellyfin/capability", { canDownload = false })
 
 mp.observe_property("user-data/jellyfin/capability", "string", function(_, value)
     if type(value) ~= "string" then return end
-    local data = utils.parse_json(value)
-    if type(data) ~= "table" then return end
+    local data = parse_user_data(value)
+    if not data then return end
     can_download = data.canDownload == true
     if menu and menu.kind == "subs" then
         menu.entries = build_entries("subs")
@@ -1495,8 +1504,8 @@ end)
 
 mp.observe_property("user-data/jellyfin/response", "string", function(_, value)
     if type(value) ~= "string" then return end
-    local data = utils.parse_json(value)
-    if type(data) ~= "table" then return end
+    local data = parse_user_data(value)
+    if not data then return end
     if not menu or menu.kind ~= "online" then
         if data.kind == "downloaded" then
             show_controls()

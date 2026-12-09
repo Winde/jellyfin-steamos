@@ -566,10 +566,7 @@ export class NativePlayer {
     await ipc.command(['set_property', 'user-data/jellyfin/request', ''], 3000).catch(() => {})
     await ipc.command(['set_property', 'user-data/jellyfin/response', ''], 3000).catch(() => {})
     await ipc
-      .command(
-        ['set_property', 'user-data/jellyfin/capability', JSON.stringify({ canDownload: false })],
-        3000
-      )
+      .command(['set_property', 'user-data/jellyfin/capability', { canDownload: false }], 3000)
       .catch(() => {})
 
     const properties: [number, string][] = [
@@ -672,11 +669,7 @@ export class NativePlayer {
     )
     try {
       await this.ipc.command(
-        [
-          'set_property',
-          'user-data/jellyfin/capability',
-          JSON.stringify({ canDownload, providers })
-        ],
+        ['set_property', 'user-data/jellyfin/capability', { canDownload, providers }],
         3000
       )
     } catch (error) {
@@ -686,9 +679,8 @@ export class NativePlayer {
 
   private sendSubtitleResponse(payload: Record<string, unknown>): void {
     if (!this.ipc) return
-    const json = JSON.stringify(payload)
     void this.ipc
-      .command(['set_property', 'user-data/jellyfin/response', json], 3000)
+      .command(['set_property', 'user-data/jellyfin/response', payload], 3000)
       .catch(() => {})
   }
 

@@ -450,6 +450,30 @@ describe('native subtitle channel', () => {
     expect(publish).toHaveBeenCalledTimes(1)
   })
 
+  it('seeds the capability as an object the Lua can parse', async () => {
+    const { client } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      observeProperties(ipc: {
+        command(args: unknown[], timeoutMs?: number): Promise<unknown>
+      }): Promise<void>
+    }
+
+    await internals.observeProperties(ipc)
+
+    const seed = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
+    )
+    expect(seed?.[2]).toEqual({ canDownload: false })
+  })
+
   it('publishes the session answer, then the server providers', async () => {
     const { client, subtitleCapability } = fakeClient(playback)
     const service = player(client, async () => command)
@@ -473,11 +497,11 @@ describe('native subtitle channel', () => {
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
     )
     expect(capabilityCommands).toHaveLength(2)
-    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
+    expect(capabilityCommands[0][2]).toEqual({
       canDownload: true,
       providers: null
     })
-    expect(JSON.parse(String(capabilityCommands[1][2]))).toEqual({
+    expect(capabilityCommands[1][2]).toEqual({
       canDownload: true,
       providers: ['Open Subtitles']
     })
@@ -511,7 +535,7 @@ describe('native subtitle channel', () => {
 
     const pending = internals.publishSubtitleCapability()
     await vi.waitFor(() => expect(capabilityCommands()).toHaveLength(1))
-    expect(JSON.parse(String(capabilityCommands()[0][2]))).toEqual({
+    expect(capabilityCommands()[0][2]).toEqual({
       canDownload: true,
       providers: null
     })
@@ -519,7 +543,7 @@ describe('native subtitle channel', () => {
     release({ canManage: true, providers: ['Open Subtitles'] })
     await pending
     expect(capabilityCommands()).toHaveLength(2)
-    expect(JSON.parse(String(capabilityCommands()[1][2]))).toEqual({
+    expect(capabilityCommands()[1][2]).toEqual({
       canDownload: true,
       providers: ['Open Subtitles']
     })
@@ -549,7 +573,7 @@ describe('native subtitle channel', () => {
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/capability'
     )
     expect(capabilityCommands).toHaveLength(1)
-    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
+    expect(capabilityCommands[0][2]).toEqual({
       canDownload: true,
       providers: null
     })
@@ -583,7 +607,7 @@ describe('native subtitle channel', () => {
     )
     expect(capabilityWrites).toBe(2)
     expect(capabilityCommands).toHaveLength(1)
-    expect(JSON.parse(String(capabilityCommands[0][2]))).toEqual({
+    expect(capabilityCommands[0][2]).toEqual({
       canDownload: true,
       providers: ['Open Subtitles']
     })
@@ -614,7 +638,7 @@ describe('native subtitle channel', () => {
     )
     expect(capabilityCommands).toHaveLength(2)
     for (const command of capabilityCommands) {
-      expect(JSON.parse(String(command[2]))).toEqual({
+      expect(command[2]).toEqual({
         canDownload: false,
         providers: null
       })
@@ -658,7 +682,7 @@ describe('native subtitle channel', () => {
     const response = commands.find(
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
     )
-    expect(JSON.parse(String(response?.[2]))).toMatchObject({
+    expect(response?.[2]).toMatchObject({
       id: 9,
       kind: 'error',
       message: 'This account cannot download subtitles.'
@@ -703,10 +727,56 @@ describe('native subtitle channel', () => {
     const response = commands.find(
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
     )
-    const payload = JSON.parse(String(response?.[2]))
+    const payload = response?.[2] as {
+      id: number
+      kind: string
+      language: string
+      results: unknown[]
+      languages: unknown[]
+    }
     expect(payload).toMatchObject({ id: 7, kind: 'results', language: 'en' })
     expect(payload.results).toHaveLength(1)
     expect(payload.languages.length).toBeGreaterThan(0)
+  })
+
+  it('accepts a native request object from the OSD', async () => {
+    const { client, searchRemoteSubtitles } = fakeClient(playback)
+    const service = player(client, async () => command)
+    const commands: unknown[][] = []
+    const ipc = {
+      command: vi.fn(async (args: unknown[]) => {
+        commands.push(args)
+        return null
+      })
+    }
+    const internals = service as unknown as {
+      phase: string
+      data: PlaybackData | null
+      ipc: typeof ipc | null
+      handleEvent(message: { event: string; name?: string; data?: unknown }): void
+    }
+    internals.phase = 'playing'
+    internals.data = playback
+    internals.ipc = ipc
+
+    internals.handleEvent({
+      event: 'property-change',
+      name: 'user-data/jellyfin/request',
+      data: { id: 11, kind: 'search', language: 'en' }
+    })
+
+    await vi.waitFor(() => expect(searchRemoteSubtitles).toHaveBeenCalledWith('item-1', 'en'))
+    await vi.waitFor(() =>
+      expect(
+        commands.some(
+          (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+        )
+      ).toBe(true)
+    )
+    const response = commands.find(
+      (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
+    )
+    expect(response?.[2]).toMatchObject({ id: 11, kind: 'results', language: 'en' })
   })
 
   it('adds a downloaded subtitle and selects it', async () => {
@@ -763,7 +833,7 @@ describe('native subtitle channel', () => {
     const response = commands.find(
       (args) => args[0] === 'set_property' && args[1] === 'user-data/jellyfin/response'
     )
-    expect(JSON.parse(String(response?.[2]))).toMatchObject({ id: 8, kind: 'downloaded' })
+    expect(response?.[2]).toMatchObject({ id: 8, kind: 'downloaded' })
   })
 })
 
