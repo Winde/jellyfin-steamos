@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.2
+
+- **Search online…** now appears in the native mpv subtitle menu as soon as
+  playback starts, using the signed-in account's permissions. The player no
+  longer waits for the server's provider-list request before showing it, which
+  could leave the entry hidden when that request was slow or stuck.
+- The Web player already used the account answer, so both engines now agree.
+
 ## 2.3.1
 
 - **Search online…** appears in the native mpv subtitle menu again for
