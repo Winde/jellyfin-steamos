@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.1
+
+- **Search online…** appears in the native mpv subtitle menu again for
+  administrators. Jellyfin keeps `EnableSubtitleManagement` off for new admin
+  accounts, so the player treated them as not allowed and hid the entry.
+- A failed request for the server's subtitle providers no longer hides the
+  search entry; the search itself reports the server problem.
+
 ## 2.3.0
 
 - Missing episodes keep their release date on the card: **Missing - Air Date
