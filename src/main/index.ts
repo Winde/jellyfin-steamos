@@ -3,11 +3,13 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { client, nativePlayer, registerIpc } from './ipc'
+import { startRendererServer, type RendererServer } from './renderer-server'
 import { pageZoom } from './window-scale'
 
 const isDev = !app.isPackaged
 
 let mainWindow: BrowserWindow | null = null
+let rendererServer: RendererServer | null = null
 const QUIT_FLUSH_WAIT = 1500
 let flushingBeforeQuit = false
 
@@ -45,9 +47,10 @@ function captureIfRequested(window: BrowserWindow): void {
 
 function createWindow(): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  const appUrl = new URL(
-    isDev && devUrl ? devUrl : pathToFileURL(join(__dirname, '../renderer/index.html')).href
-  ).href
+  const packagedUrl = rendererServer
+    ? `${rendererServer.url}/index.html`
+    : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const appUrl = new URL(isDev && devUrl ? devUrl : packagedUrl).href
 
   mainWindow = new BrowserWindow({
     width: screen.getPrimaryDisplay().workAreaSize.width,
@@ -118,7 +121,7 @@ function createWindow(): void {
   })
 
   if (isDev && devUrl) void mainWindow.loadURL(devUrl)
-  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  else void mainWindow.loadURL(appUrl)
 
   captureIfRequested(mainWindow)
 }
@@ -135,8 +138,17 @@ if (!app.requestSingleInstanceLock()) {
 
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     registerIpc()
+    // The packaged renderer needs an http origin for the YouTube trailer
+    // player; a file:// page sends no Referer. Development already has one.
+    if (!(isDev && process.env['ELECTRON_RENDERER_URL'])) {
+      try {
+        rendererServer = await startRendererServer(join(__dirname, '../renderer'))
+      } catch (error) {
+        console.error('[renderer] could not start the loopback server', error)
+      }
+    }
     createWindow()
     void client.flushProgress().catch(() => {})
 
@@ -158,6 +170,10 @@ if (!app.requestSingleInstanceLock()) {
         clearTimeout(timer)
         app.quit()
       })
+    })
+
+    app.on('will-quit', () => {
+      if (rendererServer) void rendererServer.close()
     })
 
     powerMonitor.on('suspend', flushProgress)

@@ -3243,6 +3243,12 @@ button {
   min-width: 0;
 }
 
+.trailer__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 .trailer__eyebrow {
   margin: 0 0 4px;
   color: var(--muted);

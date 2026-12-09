@@ -106,6 +106,13 @@ and covering library titles), then TMDb's `/videos` endpoint when a key is
 configured. A title with neither has no trailer action, so a missing trailer is
 never a broken button.
 
+The packaged renderer is served over a loopback HTTP origin
+(`http://127.0.0.1:<port>`) instead of `file://`. YouTube rejects an embed that
+arrives without a Referer (error 153), and a `file://` page has no origin to
+send. The iframe also carries the matching `origin` parameter from
+`window.location.origin`. The loopback server answers GET and HEAD for the built
+renderer files only, on an ephemeral loopback port.
+
 ## 3. Sources
 
 ### 3.1 Jellyfin library (always on)
@@ -457,6 +464,10 @@ interface JellyfinApi {
   dates dropped.
 - `src/main/trailers.test.ts` — YouTube link forms, library-first lookup, the
   series fallback for an episode, TMDb ranking and auth, and the no-key answer.
+- `src/main/renderer-server.test.ts` — the loopback renderer server, asset MIME
+  types, HEAD, method refusal, path-traversal refusal and loopback binding.
+- `src/renderer/src/lib/trailer.test.ts` — the embed URL carries the app origin
+  and omits an opaque `file://` origin.
 - `src/renderer/src/calendar/DayStripRow.test.tsx` — skeleton cards while a
   batch loads, focus-near-the-end prefetch, empty-window skipping, and the focus
   handoff from a loading card to the first new day.

@@ -1,6 +1,21 @@
 import type { CalendarEvent } from '@shared/calendar'
 import type { ItemDetail, TrailerKind, TrailerQuery } from '@shared/types'
 
+/**
+ * The embedded player URL. YouTube requires both a Referer and a matching
+ * `origin` for embeds; the packaged renderer is served over loopback HTTP so
+ * `window.location.origin` is a real http origin. A file:// origin is omitted.
+ */
+export function youtubeEmbedUrl(youtubeId: string, origin: string): string {
+  const params = new URLSearchParams({
+    autoplay: '1',
+    rel: '0',
+    modestbranding: '1'
+  })
+  if (/^https?:\/\//i.test(origin)) params.set('origin', origin)
+  return `https://www.youtube-nocookie.com/embed/${youtubeId}?${params.toString()}`
+}
+
 /** The release's own ids, with an episode falling back to its series. */
 export function trailerQueryForEvent(event: CalendarEvent): TrailerQuery {
   return {

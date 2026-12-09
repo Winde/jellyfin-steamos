@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { Trailer } from '@shared/types'
 import { focusWithin } from '../nav/focus'
+import { youtubeEmbedUrl } from '../lib/trailer'
 
 /**
  * Plays one YouTube trailer over the screen that opened it. The player is the
@@ -37,19 +38,31 @@ export function TrailerDialog({
             <p className="trailer__eyebrow">Trailer</p>
             <h2 className="dialog__title trailer__title">{title}</h2>
           </div>
-          <button
-            type="button"
-            className="button button--ghost"
-            data-focus
-            tabIndex={-1}
-            onClick={onClose}
-          >
-            Close
-          </button>
+          <div className="trailer__actions">
+            <a
+              className="button button--ghost"
+              href={`https://www.youtube.com/watch?v=${trailer.youtubeId}`}
+              target="_blank"
+              rel="noreferrer"
+              data-focus
+              tabIndex={-1}
+            >
+              Open on YouTube
+            </a>
+            <button
+              type="button"
+              className="button button--ghost"
+              data-focus
+              tabIndex={-1}
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
         </header>
         <div className="trailer__frame">
           <iframe
-            src={`https://www.youtube-nocookie.com/embed/${trailer.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
+            src={youtubeEmbedUrl(trailer.youtubeId, window.location.origin)}
             title={`${title} trailer`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
