@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.1
+
+- Embedded YouTube trailers now play in the packaged app. The renderer runs
+  from a loopback HTTP origin so the player receives the Referer it requires;
+  the old `file://` page sent none and showed error 153.
+- The trailer dialog offers **Open on YouTube** as a fallback.
+
 ## 2.4.0
 
 - **Watch trailer** on a calendar release or an Upcoming release opens the
