@@ -1353,7 +1353,12 @@ export class JellyfinClient {
     return (result.Items ?? []).map((item) => toCard(session.serverUrl, item, shape))
   }
 
-  async browseLibrary(libraryId: string, sort: BrowseSort, start = 0): Promise<BrowsePage> {
+  async browseLibrary(
+    libraryId: string,
+    sort: BrowseSort,
+    unwatchedOnly = false,
+    start = 0
+  ): Promise<BrowsePage> {
     const session = this.requireSession()
     const libraries = await this.views()
     const library =
@@ -1365,6 +1370,7 @@ export class JellyfinClient {
       parentId: libraryId,
       recursive: true,
       includeItemTypes: library.itemTypes.join(','),
+      filters: unwatchedOnly ? 'IsUnplayed' : undefined,
       sortBy,
       sortOrder,
       startIndex: start,

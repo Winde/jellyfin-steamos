@@ -316,8 +316,10 @@ export function registerIpc(): void {
   ipcMain.handle('catalog:cachedHome', () => client.cachedHome())
   ipcMain.handle('catalog:browse', () => client.browse())
   ipcMain.handle('catalog:favourites', () => client.favourites())
-  ipcMain.handle('catalog:browseLibrary', (_event, libraryId: string, sort: BrowseSort, start?: number) =>
-    client.browseLibrary(libraryId, sort, start)
+  ipcMain.handle(
+    'catalog:browseLibrary',
+    (_event, libraryId: string, sort: BrowseSort, unwatchedOnly?: boolean, start?: number) =>
+      client.browseLibrary(libraryId, sort, unwatchedOnly, start)
   )
   ipcMain.handle('catalog:item', (_event, id: string) => client.item(id))
   ipcMain.handle('catalog:cachedItem', (_event, id: string) => client.cachedItem(id))

@@ -627,9 +627,10 @@ export function registerMockIpc(): void {
   ipcMain.handle('catalog:home', () => visibleHome())
   ipcMain.handle('catalog:cachedHome', () => visibleHome())
   ipcMain.handle('catalog:browse', () => ({ libraries }))
-  ipcMain.handle('catalog:browseLibrary', (_event, libraryId: string) => {
+  ipcMain.handle('catalog:browseLibrary', (_event, libraryId: string, _sort: string, unwatchedOnly?: boolean) => {
     const library = libraries.find((item) => item.id === libraryId) ?? libraries[0]
-    const items = libraryId === 'lib-tv' ? series : libraryId === 'lib-collections' ? [movies[0], series[0]] : movies
+    const all = libraryId === 'lib-tv' ? series : libraryId === 'lib-collections' ? [movies[0], series[0]] : movies
+    const items = unwatchedOnly ? all.filter((item) => !item.watched) : all
     return { library, sort: 'newest', items, total: items.length, start: 0 }
   })
   ipcMain.handle('catalog:favourites', () => [movies[0], series[1], movies[3]])

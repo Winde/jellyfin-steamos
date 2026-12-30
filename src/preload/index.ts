@@ -37,8 +37,8 @@ const api: JellyfinApi = {
     cachedHome: () => ipcRenderer.invoke('catalog:cachedHome'),
     browse: () => ipcRenderer.invoke('catalog:browse'),
     favourites: () => ipcRenderer.invoke('catalog:favourites'),
-    browseLibrary: (libraryId: string, sort: BrowseSort, start?: number) =>
-      ipcRenderer.invoke('catalog:browseLibrary', libraryId, sort, start),
+    browseLibrary: (libraryId: string, sort: BrowseSort, unwatchedOnly?: boolean, start?: number) =>
+      ipcRenderer.invoke('catalog:browseLibrary', libraryId, sort, unwatchedOnly, start),
     item: (id) => ipcRenderer.invoke('catalog:item', id),
     cachedItem: (id) => ipcRenderer.invoke('catalog:cachedItem', id),
     search: (query) => ipcRenderer.invoke('catalog:search', query)

@@ -563,7 +563,12 @@ export interface JellyfinApi {
     home(): Promise<HomeData>
     cachedHome(): Promise<HomeData | null>
     browse(): Promise<BrowseData>
-    browseLibrary(libraryId: string, sort: BrowseSort, start?: number): Promise<BrowsePage>
+    browseLibrary(
+      libraryId: string,
+      sort: BrowseSort,
+      unwatchedOnly?: boolean,
+      start?: number
+    ): Promise<BrowsePage>
     favourites(): Promise<Card[]>
     item(id: string): Promise<ItemDetail | null>
     cachedItem(id: string): Promise<ItemDetail | null>

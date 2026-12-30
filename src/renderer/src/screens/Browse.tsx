@@ -31,6 +31,7 @@ export function Browse({
   const libraries = useAsync(() => window.jellyfin.catalog.browse(), [refreshKey])
   const [active, setActive] = useState<string | null>(initialLibraryId ?? null)
   const [sort, setSort] = useState<BrowseSort>('newest')
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false)
   const placed = useRef(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -45,9 +46,9 @@ export function Browse({
   const page = useAsync<BrowsePage | null>(
     () =>
       active
-        ? window.jellyfin.catalog.browseLibrary(active, sort)
+        ? window.jellyfin.catalog.browseLibrary(active, sort, unwatchedOnly)
         : Promise.resolve(null),
-    [active, sort, refreshKey]
+    [active, sort, unwatchedOnly, refreshKey]
   )
 
   useLayoutEffect(() => {
@@ -136,7 +137,21 @@ export function Browse({
         ))}
       </div>
 
-      <ScreenScroll resetKey={`${active}:${sort}`}>
+      <div className="tabs" role="group" aria-label="Filter" data-focus-row>
+        <span className="tabs__label">Filter</span>
+        <button
+          type="button"
+          className={`tab${unwatchedOnly ? ' is-active' : ''}`}
+          data-focus
+          tabIndex={-1}
+          aria-pressed={unwatchedOnly}
+          onClick={() => setUnwatchedOnly((value) => !value)}
+        >
+          Unwatched only
+        </button>
+      </div>
+
+      <ScreenScroll resetKey={`${active}:${sort}:${unwatchedOnly}`}>
         {page.loading && !page.data ? <SkeletonTiles count={12} /> : null}
         {page.error ? <ErrorNote>{errorMessage(page.error)}</ErrorNote> : null}
         {page.data?.items.length ? (
@@ -146,7 +161,11 @@ export function Browse({
             ))}
           </div>
         ) : null}
-        {page.data && !page.data.items.length ? <Empty>Nothing in this library yet.</Empty> : null}
+        {page.data && !page.data.items.length ? (
+          <Empty>
+            {unwatchedOnly ? 'Nothing unwatched in this library.' : 'Nothing in this library yet.'}
+          </Empty>
+        ) : null}
       </ScreenScroll>
     </div>
   )
