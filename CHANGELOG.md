@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0
+
+- Browse has an **Unwatched only** filter for movie and series libraries,
+  hiding movies already marked watched and shows with no unplayed episodes.
+
 ## 2.6.1
 
 - Single-season series no longer show a separate **Mark season watched** button
