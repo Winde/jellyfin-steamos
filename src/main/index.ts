@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { client, nativePlayer, registerIpc } from './ipc'
 import { startRendererServer, type RendererServer } from './renderer-server'
+import { dropSteamInputModule } from './steam-input'
 import { pageZoom } from './window-scale'
+
+// Before the first window: GTK reads its input module on startup.
+dropSteamInputModule()
 
 const isDev = !app.isPackaged
 
