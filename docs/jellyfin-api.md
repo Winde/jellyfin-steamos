@@ -595,8 +595,9 @@ POST   /UserPlayedItems/{itemId}?datePlayed=<optional ISO>
 DELETE /UserPlayedItems/{itemId}
 ```
 
-Marking an episode watched may update the parent series' unplayed count. Re-read
-the series page after a mark rather than guessing.
+Marking an episode watched may update the parent series' unplayed count. Passing
+a season or series id applies the played/unplayed state recursively to its
+episodes. Re-read the series page after a mark rather than guessing.
 
 **Read one item's data**
 

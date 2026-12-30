@@ -58,6 +58,7 @@ export function Detail({
   const [expanded, setExpanded] = useState(false)
   const [favourite, setFavourite] = useState<boolean | null>(null)
   const [watched, setWatched] = useState<boolean | null>(null)
+  const [seasonWatched, setSeasonWatched] = useState<{ id: string; watched: boolean } | null>(null)
   const [stopped, setStopped] = useState<boolean | null>(null)
   const [busy, setBusy] = useState<'favourite' | 'watched' | 'watching' | 'refresh' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -71,6 +72,7 @@ export function Detail({
     setExpanded(false)
     setFavourite(null)
     setWatched(null)
+    setSeasonWatched(null)
     setStopped(null)
     setActionMessage(null)
   }, [itemId, data])
@@ -140,6 +142,10 @@ export function Detail({
   const resuming = data.resumeAt > 5000
   const playItemId = data.playItemId
   const selectedSeason = data.seasons[Math.min(seasonIndex, Math.max(0, data.seasons.length - 1))]
+  const isSeasonWatched =
+    seasonWatched && seasonWatched.id === selectedSeason?.id
+      ? seasonWatched.watched
+      : Boolean(selectedSeason?.watched)
   const canExpand = data.overview.length > 360
   const availability = episodeAvailabilityLabel(data.premiereDate, data.available)
   const missing = data.available === false && !isFutureDate(data.premiereDate)
@@ -199,6 +205,23 @@ export function Detail({
       onDataChanged?.()
     } catch (reason) {
       setWatched(null)
+      setActionError(errorMessage(reason, 'Could not change the watched state.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleSeasonWatched = async (): Promise<void> => {
+    if (busy || !selectedSeason?.id) return
+    const next = !isSeasonWatched
+    setBusy('watched')
+    setActionError(null)
+    setSeasonWatched({ id: selectedSeason.id, watched: next })
+    try {
+      await window.jellyfin.watch.mark(selectedSeason.id, next)
+      onDataChanged?.()
+    } catch (reason) {
+      setSeasonWatched(null)
       setActionError(errorMessage(reason, 'Could not change the watched state.'))
     } finally {
       setBusy(null)
@@ -375,7 +398,7 @@ export function Detail({
                 {busy === 'watching' ? 'Saving…' : stopWatchingLabel}
               </button>
             ) : null}
-            {data.available !== false && data.kind !== 'series' && data.kind !== 'season' && data.kind !== 'collection' ? (
+            {data.available !== false && data.kind !== 'collection' ? (
               <button
                 type="button"
                 className="button button--ghost"
@@ -384,7 +407,26 @@ export function Detail({
                 onClick={() => void toggleWatched()}
                 disabled={busy === 'watched'}
               >
-                {isWatched ? 'Mark unwatched' : 'Mark watched'}
+                {data.kind === 'series'
+                  ? isWatched
+                    ? 'Mark series unwatched'
+                    : 'Mark series watched'
+                  : isWatched
+                    ? 'Mark unwatched'
+                    : 'Mark watched'}
+              </button>
+            ) : null}
+            {data.kind === 'series' && selectedSeason?.id ? (
+              <button
+                type="button"
+                className="button button--ghost"
+                data-focus
+                tabIndex={-1}
+                onClick={() => void toggleSeasonWatched()}
+                disabled={busy === 'watched'}
+                title={`${selectedSeason.title}: mark every episode watched or unwatched`}
+              >
+                {isSeasonWatched ? 'Mark season unwatched' : 'Mark season watched'}
               </button>
             ) : null}
             {data.kind === 'movie' || data.kind === 'series' || data.kind === 'episode' ? (

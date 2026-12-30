@@ -224,6 +224,9 @@ Sort   [Newest] [Oldest] [A-Z] [Z-A]               ← sort row
 - `Start over` only when resuming.
 - Favourite is a toggle with a heart; optimistic, spinner while writing.
 - Watched is a toggle. Marking a movie watched clears its resume point.
+- On a series, **Mark series watched** / **Mark series unwatched** marks every
+  episode in the show; **Mark season watched** / **Mark season unwatched** does
+  the same for the selected season tab. A season page has the single-item toggle.
 - The header is pinned; only the rows scroll. The backdrop fades into the page
   background.
 - See More expands the overview in place; it does not open a dialog.

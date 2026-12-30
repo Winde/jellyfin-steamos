@@ -98,6 +98,7 @@ export interface SeasonBlock {
   id: string
   title: string
   index: number
+  watched: boolean
   episodes: Card[]
 }
 

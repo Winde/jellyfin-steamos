@@ -1468,6 +1468,7 @@ export class JellyfinClient {
           id: detail.id,
           title: item.Name ?? 'Season',
           index: item.IndexNumber ?? 0,
+          watched: Boolean(item.UserData?.Played),
           episodes
         }
       ]
@@ -1917,6 +1918,7 @@ export class JellyfinClient {
           id: season.Id ?? '',
           title: index === 0 ? 'Specials' : (season.Name ?? `Season ${index}`),
           index,
+          watched: Boolean(season.UserData?.Played),
           episodes: season.Id
             ? await this.episodesForSeason(serverUrl, seriesId, season.Id, virtualBySeason.get(season.Id) ?? [])
             : []

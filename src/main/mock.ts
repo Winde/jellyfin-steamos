@@ -535,8 +535,8 @@ function detailFor(id: string): ItemDetail {
     canDelete: true,
     seasons: isSeries
       ? [
-          { id: 'season-1', title: 'Season 1', index: 1, episodes: seasonOne },
-          { id: 'season-2', title: 'Season 2', index: 2, episodes: seasonTwo }
+          { id: 'season-1', title: 'Season 1', index: 1, watched: false, episodes: seasonOne },
+          { id: 'season-2', title: 'Season 2', index: 2, watched: false, episodes: seasonTwo }
         ]
       : [],
     people: [
