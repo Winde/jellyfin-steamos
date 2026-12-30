@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.0
+
+- Typing in the sign-in fields on SteamOS Game Mode no longer enters every
+  character twice. Steam's GTK input module committed each key once on press and
+  again on release; the app now drops that module before creating its window,
+  leaving other input methods alone.
+- Series pages offer **Mark series watched** / **Mark series unwatched** for the
+  whole show and **Mark season watched** / **Mark season unwatched** for the
+  selected season. Season pages have their own watched toggle too.
+
 ## 2.5.0
 
 - **Search online…** in the native player now opens a centered modal matching
