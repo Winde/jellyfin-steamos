@@ -416,7 +416,7 @@ export function Detail({
                     : 'Mark watched'}
               </button>
             ) : null}
-            {data.kind === 'series' && selectedSeason?.id ? (
+            {data.kind === 'series' && data.seasons.length > 1 && selectedSeason?.id ? (
               <button
                 type="button"
                 className="button button--ghost"

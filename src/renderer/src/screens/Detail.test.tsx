@@ -141,14 +141,22 @@ describe('Detail delete action', () => {
     expect(mark).toHaveBeenCalledWith('series-1', true)
     await screen.findByRole('button', { name: 'Mark series unwatched' })
     expect(onDataChanged).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Mark season watched' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark series unwatched' }))
     expect(mark).toHaveBeenLastCalledWith('series-1', false)
   })
 
-  it('marks the selected season watched and unwatched', async () => {
+  it('marks the selected season watched and unwatched when there are season tabs', async () => {
     const item = series()
     item.seasons[0].watched = true
+    item.seasons.push({
+      id: 'season-2',
+      title: 'Season 2',
+      index: 2,
+      watched: false,
+      episodes: []
+    })
     const mark = vi.fn(async (_id: string, watched: boolean) => watched)
     window.jellyfin = {
       catalog: { item: vi.fn(async () => item) },
