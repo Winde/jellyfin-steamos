@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.1
+
+- Single-season series no longer show a separate **Mark season watched** button
+  that duplicated **Mark series watched**. The season toggle appears only when
+  the series has season tabs.
+
 ## 2.6.0
 
 - Typing in the sign-in fields on SteamOS Game Mode no longer enters every
